@@ -42,7 +42,10 @@ interface ItemBase {
 /** A score or an exercise, played in one of the two modes. */
 export interface PieceItem extends ItemBase {
   kind: "piece";
-  /** The id of the piece in the library. */
+  /**
+   * The id of the piece in the library, or empty for a score that is known
+   * by its name alone and waited for.
+   */
   piece: string;
   /**
    * What an imported score was called, or empty for a built-in exercise.
@@ -73,11 +76,40 @@ export interface TimedItem extends ItemBase {
 
 export type RoutineItem = PieceItem | ChangesItem | TimedItem;
 
+/** So many changes a minute between two chords. The records say whether it is reached. */
+export interface ChangesGoal {
+  id: string;
+  kind: "changes";
+  chords: [string, string];
+  perMinute: number;
+}
+
+/** Something only the player can tell, such as knowing a chord by heart. */
+export interface CheckGoal {
+  id: string;
+  kind: "check";
+  label: string;
+  /** Whether the player ticked it off. */
+  met: boolean;
+}
+
+/**
+ * What a routine works towards before the next one is taken up. Goals show
+ * how far the player is; they never keep anyone from going on.
+ */
+export type Goal = ChangesGoal | CheckGoal;
+
 export interface Routine {
   id: string;
   name: string;
+  /**
+   * The title of the course the routine is a part of, or empty. Routines
+   * with the same title follow each other in the order they are kept.
+   */
+  course: string;
   /** What the routine as a whole goes with, such as the lessons of a week. */
   references: Reference[];
+  goals: Goal[];
   items: RoutineItem[];
 }
 
@@ -90,7 +122,11 @@ export interface Routines {
 
 export const MAX_ROUTINES = 50;
 export const MAX_ITEMS = 40;
+export const MAX_GOALS = 40;
+export const MAX_PER_MINUTE = 200;
+/** References an item may have, and those of a routine, which names its lessons. */
 export const MAX_REFERENCES = 8;
+export const MAX_LESSONS = 24;
 export const MAX_MINUTES = 120;
 
 /** Longest name, title or label, longest note, address and place. */
@@ -179,11 +215,48 @@ export function readReference(value: unknown): Reference | null {
   return { label, url, at: text(fields.at, MAX_PLACE) };
 }
 
-function readReferences(value: unknown): Reference[] {
+function readReferences(value: unknown, most = MAX_REFERENCES): Reference[] {
   return list(value)
     .map(readReference)
     .filter((reference) => reference !== null)
-    .slice(0, MAX_REFERENCES);
+    .slice(0, most);
+}
+
+/** Two different chords the app knows, or null. */
+function readChords(value: unknown): [string, string] | null {
+  const chords = list(value);
+  const [first, second] = chords;
+  return chords.length === 2 &&
+    typeof first === "string" &&
+    typeof second === "string" &&
+    first !== second &&
+    findChord(first) !== undefined &&
+    findChord(second) !== undefined
+    ? [first, second]
+    : null;
+}
+
+/** A goal as the app understands it, or null when it is of no known kind. */
+function readGoal(value: unknown, taken: Set<string>): Goal | null {
+  const fields = record(value);
+  if (fields?.kind === "changes") {
+    const chords = readChords(fields.chords);
+    return chords === null
+      ? null
+      : {
+          id: readId(fields.id, taken),
+          kind: "changes",
+          chords,
+          perMinute: whole(fields.perMinute, 1, MAX_PER_MINUTE, 30),
+        };
+  }
+  if (fields?.kind === "check") {
+    const label = text(fields.label, MAX_NAME);
+    return label === ""
+      ? null
+      : { id: readId(fields.id, taken), kind: "check", label, met: fields.met === true };
+  }
+  return null;
 }
 
 /** An item as the app understands it, or null when it is of no known kind. */
@@ -201,36 +274,29 @@ function readItem(value: unknown, taken: Set<string>): RoutineItem | null {
   });
   if (fields.kind === "piece") {
     const piece = text(fields.piece, 200);
-    if (piece === "") {
+    const pieceName = text(fields.pieceName, 200);
+    if (piece === "" && pieceName === "") {
       return null;
     }
     return {
       ...base(5),
       kind: "piece",
       piece,
-      pieceName: text(fields.pieceName, 200),
+      pieceName,
       mode: fields.mode === "tempo" ? "tempo" : "wait",
       speed: whole(fields.speed, 20, 200, 100),
       loop: fields.loop === true,
     };
   }
   if (fields.kind === "changes") {
-    const chords = list(fields.chords);
-    const [first, second] = chords;
-    if (
-      chords.length !== 2 ||
-      typeof first !== "string" ||
-      typeof second !== "string" ||
-      first === second ||
-      findChord(first) === undefined ||
-      findChord(second) === undefined
-    ) {
+    const chords = readChords(fields.chords);
+    if (chords === null) {
       return null;
     }
     return {
       ...base(2),
       kind: "changes",
-      chords: [first, second],
+      chords,
       seconds: whole(fields.seconds, 10, 600, 60),
       strict: fields.strict === true,
     };
@@ -248,7 +314,8 @@ function readItem(value: unknown, taken: Set<string>): RoutineItem | null {
 /**
  * Routines as the app understands them, from whatever was stored. What is
  * not understood is left out rather than guessed at. Ids are made to differ
- * across all routines, since an item is found by its id alone.
+ * across all routines, since an item is found by its id alone. A course
+ * named for the whole is the course of every routine that names none.
  */
 export function readRoutines(stored: unknown): Routines {
   const fields = record(stored);
@@ -262,7 +329,12 @@ export function readRoutines(stored: unknown): Routines {
     routines.push({
       id: readId(routine.id, taken),
       name: text(routine.name, MAX_NAME),
-      references: readReferences(routine.references),
+      course: text(routine.course, MAX_NAME) || text(fields?.course, MAX_NAME),
+      references: readReferences(routine.references, MAX_LESSONS),
+      goals: list(routine.goals)
+        .map((goal) => readGoal(goal, taken))
+        .filter((goal) => goal !== null)
+        .slice(0, MAX_GOALS),
       items: list(routine.items)
         .map((item) => readItem(item, taken))
         .filter((item) => item !== null)
@@ -283,6 +355,23 @@ export function newItem(kind: RoutineItem["kind"], piece: string): RoutineItem {
     return { ...base, kind, minutes: 2, chords: ["A", "D"], seconds: 60, strict: false };
   }
   return { ...base, kind, minutes: 5, bpm: null };
+}
+
+/** A new goal of a kind. */
+export function newGoal(kind: Goal["kind"], label = ""): Goal {
+  return kind === "changes"
+    ? { id: newId(), kind, chords: ["A", "D"], perMinute: 30 }
+    : { id: newId(), kind, label, met: false };
+}
+
+/** The routine that follows one in its course, or null. */
+export function nextInCourse(all: Routines, id: string): Routine | null {
+  const at = all.routines.findIndex((routine) => routine.id === id);
+  const course = all.routines[at]?.course ?? "";
+  if (course === "") {
+    return null;
+  }
+  return all.routines.slice(at + 1).find((routine) => routine.course === course) ?? null;
 }
 
 /** The item with an id, and the routine it is in, or null. */

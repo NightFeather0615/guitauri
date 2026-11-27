@@ -8,7 +8,14 @@ import {
   type PracticeRecord,
 } from "./history";
 import type { Message } from "./i18n";
-import { newId, type Reference, type Routine, type RoutineItem, timedSource } from "./routine";
+import {
+  type Goal,
+  newId,
+  type Reference,
+  type Routine,
+  type RoutineItem,
+  timedSource,
+} from "./routine";
 
 /** How something is to be practised. */
 export interface PracticeSetup {
@@ -254,6 +261,25 @@ export function planFromRoutine(
     records,
     now,
   );
+}
+
+/** How far the player is with a goal of a routine. */
+export interface GoalState {
+  goal: Goal;
+  met: boolean;
+  /** For changes: the most a minute so far, or null when none were counted. */
+  best: number | null;
+}
+
+/** The goals of a routine, each with how far the records say the player is. */
+export function goalStates(routine: Routine, records: readonly PracticeRecord[]): GoalState[] {
+  return routine.goals.map((goal) => {
+    if (goal.kind === "check") {
+      return { goal, met: goal.met, best: null };
+    }
+    const best = bestChanges(records, changesSource(goal.chords));
+    return { goal, met: (best ?? 0) >= goal.perMinute, best };
+  });
 }
 
 /**

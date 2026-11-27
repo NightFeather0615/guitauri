@@ -7,9 +7,14 @@ import { EXERCISE_PIECES, nameOf } from "../library";
 import { packFileName, writePack } from "../pack";
 import {
   completeUrl,
+  type Goal,
+  MAX_GOALS,
   MAX_ITEMS,
+  MAX_LESSONS,
   MAX_MINUTES,
+  MAX_PER_MINUTE,
   MAX_REFERENCES,
+  newGoal,
   newItem,
   readReference,
   type Reference,
@@ -38,11 +43,14 @@ function clamp(value: string, least: number, most: number, otherwise: number): n
 function LinksField({
   id,
   legend,
+  most,
   references,
   onChange,
 }: {
   id: string;
   legend: string;
+  /** How many there may be. */
+  most: number;
   references: Reference[];
   onChange: (next: Reference[]) => void;
 }) {
@@ -95,7 +103,7 @@ function LinksField({
           ))}
         </ul>
       )}
-      {references.length < MAX_REFERENCES ? (
+      {references.length < most ? (
         <div class="row" style={{ gap: "8px", alignItems: "flex-end" }}>
           <label class="field vertical" style={{ flex: "1 1 160px" }}>
             {t("routine.linkLabel")}
@@ -147,7 +155,7 @@ function LinksField({
           </button>
         </div>
       ) : (
-        <p class="small muted">{t("routine.linksFull", { count: MAX_REFERENCES })}</p>
+        <p class="small muted">{t("routine.linksFull", { count: most })}</p>
       )}
       {refused.value && (
         <div class="message" role="alert">
@@ -344,10 +352,104 @@ function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: Rout
       <LinksField
         id={id}
         legend={t("routine.links")}
+        most={MAX_REFERENCES}
         references={item.references}
         onChange={(references) => onChange({ ...item, references })}
       />
     </div>
+  );
+}
+
+/** The goals of a routine, each set in its own line. */
+function GoalsField({ goals, onChange }: { goals: Goal[]; onChange: (next: Goal[]) => void }) {
+  const put = (next: Goal) => onChange(goals.map((goal) => (goal.id === next.id ? next : goal)));
+  const full = goals.length >= MAX_GOALS;
+  return (
+    <section class="card stack" aria-labelledby="goals-title">
+      <h2 id="goals-title">{t("routine.goals")}</h2>
+      <p class="small muted">{t("routine.goalsNote")}</p>
+      {goals.length > 0 && (
+        <ul class="plain stack" style={{ gap: "10px" }}>
+          {goals.map((goal, i) => (
+            <li key={goal.id} class="row goal-row" style={{ alignItems: "flex-end" }}>
+              {goal.kind === "changes" ? (
+                <>
+                  {([0, 1] as const).map((place) => (
+                    <label key={place} class="field vertical">
+                      {t(place === 0 ? "changes.first" : "changes.second")}
+                      <select
+                        id={`goal-${i}-chord-${place}`}
+                        value={goal.chords[place]}
+                        onChange={(event) => {
+                          const chosen = event.currentTarget.value;
+                          put({ ...goal, chords: place === 0 ? [chosen, goal.chords[1]] : [goal.chords[0], chosen] });
+                        }}
+                      >
+                        {CHORDS.map((chord) => (
+                          <option key={chord.name} value={chord.name} disabled={chord.name === goal.chords[1 - place]}>
+                            {chord.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                  <label class="field vertical grow" style={{ flexBasis: "120px" }}>
+                    {t("routine.perMinute")}
+                    <input
+                      id={`goal-${i}-rate`}
+                      type="number"
+                      min="1"
+                      max={MAX_PER_MINUTE}
+                      value={goal.perMinute}
+                      onChange={(event) =>
+                        put({ ...goal, perMinute: clamp(event.currentTarget.value, 1, MAX_PER_MINUTE, goal.perMinute) })
+                      }
+                    />
+                  </label>
+                </>
+              ) : (
+                <label class="field vertical grow">
+                  {t("routine.goalLabel")}
+                  <input
+                    id={`goal-${i}-label`}
+                    type="text"
+                    maxLength={120}
+                    value={goal.label}
+                    onChange={(event) => {
+                      // A goal with nothing to tick off would not be kept.
+                      const label = event.currentTarget.value.trim();
+                      put({ ...goal, label: label === "" ? goal.label : label });
+                    }}
+                  />
+                </label>
+              )}
+              <button
+                type="button"
+                class="button"
+                aria-label={t("routine.removeGoal", { number: i + 1 })}
+                onClick={() => onChange(goals.filter((one) => one.id !== goal.id))}
+              >
+                {t("library.remove")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div class="row">
+        <button type="button" id="add-goal-changes" class="button" disabled={full} onClick={() => onChange([...goals, newGoal("changes")])}>
+          {t("routine.addGoalChanges")}
+        </button>
+        <button
+          type="button"
+          id="add-goal-check"
+          class="button"
+          disabled={full}
+          onClick={() => onChange([...goals, newGoal("check", t("routine.goalLabelFirst"))])}
+        >
+          {t("routine.addGoalCheck")}
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -369,6 +471,9 @@ function Editor({ routine }: { routine: RoutineData }) {
   // What each item is for is put the way the plan for a day puts it.
   const details = planFromRoutine(routine, [], 0).map((entry) => entry.detail);
   const setItems = (next: RoutineItem[]) => changeRoutine(routine.id, { items: next });
+  const save = (which: RoutineData[], called: string) =>
+    download(new Blob([writePack(which)], { type: "application/json" }), packFileName(called));
+  const courses = [...new Set(routines.value.routines.map((one) => one.course).filter((course) => course !== ""))];
   const add = (kind: RoutineItem["kind"]) => {
     const item = newItem(kind, EXERCISE_PIECES[0].id);
     setItems([...items, item]);
@@ -392,14 +497,24 @@ function Editor({ routine }: { routine: RoutineData }) {
           </div>
           <h1>{routine.name === "" ? t("routine.unnamed") : routine.name}</h1>
         </div>
-        <button
-          type="button"
-          id="routine-export"
-          class="button"
-          onClick={() => download(new Blob([writePack([routine])], { type: "application/json" }), packFileName(routine))}
-        >
+        <button type="button" id="routine-export" class="button" onClick={() => save([routine], routine.name)}>
           {t("routine.export")}
         </button>
+        {routine.course !== "" && (
+          <button
+            type="button"
+            id="course-export"
+            class="button"
+            onClick={() =>
+              save(
+                routines.value.routines.filter((one) => one.course === routine.course),
+                routine.course,
+              )
+            }
+          >
+            {t("routine.exportCourse")}
+          </button>
+        )}
         <a class="button primary" id="routine-done" href={hrefTo("today")}>
           {t("routine.done")}
         </a>
@@ -416,6 +531,23 @@ function Editor({ routine }: { routine: RoutineData }) {
             placeholder={t("routine.unnamed")}
             onChange={(event) => changeRoutine(routine.id, { name: event.currentTarget.value.trim() })}
           />
+        </label>
+        <label class="field vertical">
+          {t("routine.course")}
+          <input
+            id="routine-course"
+            type="text"
+            maxLength={120}
+            list="courses"
+            value={routine.course}
+            onChange={(event) => changeRoutine(routine.id, { course: event.currentTarget.value.trim() })}
+          />
+          <datalist id="courses">
+            {courses.map((course) => (
+              <option key={course} value={course} />
+            ))}
+          </datalist>
+          <span class="small">{t("routine.courseNote")}</span>
         </label>
         <div class="row">
           <button
@@ -469,6 +601,7 @@ function Editor({ routine }: { routine: RoutineData }) {
         <LinksField
           id="routine"
           legend={t("routine.lessons")}
+          most={MAX_LESSONS}
           references={routine.references}
           onChange={(references) => changeRoutine(routine.id, { references })}
         />
@@ -568,6 +701,8 @@ function Editor({ routine }: { routine: RoutineData }) {
         </div>
         <p class="small muted">{full ? t("routine.full", { count: MAX_ITEMS }) : t("routine.addNote")}</p>
       </section>
+
+      <GoalsField goals={routine.goals} onChange={(goals) => changeRoutine(routine.id, { goals })} />
     </div>
   );
 }

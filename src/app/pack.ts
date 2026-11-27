@@ -9,10 +9,16 @@
  */
 import { newId, readRoutines, type Routine } from "./routine";
 
-/** What a file says it is. The number goes up when older apps could not read it. */
-export const PACK_FORMAT = "guitauri-routines/1";
+/**
+ * What a file says it is. The number goes up when an older app would not
+ * read all that a file holds: 2 brought courses and goals.
+ */
+export const PACK_FORMAT = "guitauri-routines/2";
 
 const FAMILY = "guitauri-routines/";
+
+/** The formats that are read: this one and those before it, which it holds. */
+const READ = new Set([PACK_FORMAT, "guitauri-routines/1"]);
 
 /** Longest file that is read, in characters. A routine is a few thousand. */
 export const MAX_PACK_SIZE = 1_000_000;
@@ -20,9 +26,17 @@ export const MAX_PACK_SIZE = 1_000_000;
 /** Why a file was not read. */
 export type PackError = "tooLarge" | "notJson" | "notPack" | "newer" | "empty";
 
+/** A routine as a plan to follow, without what someone has made of it. */
+function fresh(routine: Routine): Routine {
+  return {
+    ...routine,
+    goals: routine.goals.map((goal) => (goal.kind === "check" ? { ...goal, met: false } : goal)),
+  };
+}
+
 /** The text of a file holding the given routines. */
 export function writePack(routines: readonly Routine[]): string {
-  return `${JSON.stringify({ format: PACK_FORMAT, routines }, null, 2)}\n`;
+  return `${JSON.stringify({ format: PACK_FORMAT, routines: routines.map(fresh) }, null, 2)}\n`;
 }
 
 /** The routines a file holds, as new ones, or why it could not be read. */
@@ -41,20 +55,21 @@ export function readPack(text: string): { routines: Routine[] } | { error: PackE
   if (typeof format !== "string" || !format.startsWith(FAMILY)) {
     return { error: "notPack" };
   }
-  if (format !== PACK_FORMAT) {
+  if (!READ.has(format)) {
     return { error: "newer" };
   }
   const routines = readRoutines(parsed).routines.map((routine) => ({
     ...routine,
     id: newId(),
+    goals: fresh(routine).goals.map((goal) => ({ ...goal, id: newId() })),
     items: routine.items.map((item) => ({ ...item, id: newId() })),
   }));
   return routines.length === 0 ? { error: "empty" } : { routines };
 }
 
-/** A name for the file of a routine, from the routine's own name. */
-export function packFileName(routine: Routine): string {
-  const name = routine.name
+/** A name for the file of a routine or a course, from its own name. */
+export function packFileName(called: string): string {
+  const name = called
     .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ")
     .trim()
     .slice(0, 60);

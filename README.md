@@ -203,9 +203,9 @@ Every item has the minutes it is given, an optional title and note, and up to
 eight references. A reference is a label with an address on the web, or
 without one for what is not on the web, such as a page of a book; it can name
 a place in it, such as a time in a video. The routine itself has references
-too, for the lessons it goes with. A link opens in the browser of the system.
-Only addresses beginning with `http://` or `https://` are kept, and nothing
-behind a link is fetched or stored.
+too, up to 24, for the lessons it goes with. A link opens in the browser of
+the system. Only addresses beginning with `http://` or `https://` are kept,
+and nothing behind a link is fetched or stored.
 
 Items are told apart by an id that stays when they are renamed or moved, so
 the record of a timed item survives both. An item for a score that was
@@ -215,6 +215,24 @@ another score is chosen for it.
 *Planned from* on the Today screen switches between the routines and the plan
 the app makes. An item is ticked off once it was practised that day.
 
+### Courses and goals
+
+A routine can name the course it is a part of. Routines of one course follow
+each other in the order they were made, the way the weeks or modules of a
+course do, and are listed together under *Planned from*.
+
+A routine can also have goals, which are shown under its plan with how far
+the player is:
+
+*   **Changes a minute** between two chords. It is reached once a run that
+    was counted to the end came to as many, whenever that was.
+*   **Something to tick off**, for what only the player can tell: knowing a
+    chord by heart, having played a song to someone.
+
+Below the goals is the way on to the next routine of the course. It is open
+whether the goals are reached or not: they are there to show progress, not
+to hold anyone back.
+
 ### Routines as files
 
 *Export as a file* in a routine saves it as `<name>.guitauri.json`, and
@@ -222,16 +240,23 @@ the app makes. An item is ticked off once it was practised that day.
 gets from the desktop app to a browser, to another device or to another
 player.
 
-The file is plain data, marked `"format": "guitauri-routines/1"`:
+*Export the course* saves every routine of a course into one file.
+
+The file is plain data, marked `"format": "guitauri-routines/2"`:
 
 ```json
 {
-  "format": "guitauri-routines/1",
+  "format": "guitauri-routines/2",
+  "course": "First steps",
   "routines": [
     {
       "name": "Week one",
       "references": [
         { "label": "Lesson 3", "url": "https://example.com/lessons/3" }
+      ],
+      "goals": [
+        { "kind": "changes", "chords": ["A", "D"], "perMinute": 30 },
+        { "kind": "check", "label": "A and D by heart" }
       ],
       "items": [
         {
@@ -266,6 +291,48 @@ The file is plain data, marked `"format": "guitauri-routines/1"`:
 }
 ```
 
+The fields, all optional but those marked:
+
+| Where | Field | What it holds |
+| --- | --- | --- |
+| File | `format` | Required: `guitauri-routines/2`. |
+| | `course` | The course of every routine that names none. |
+| | `routines` | Required: 1 to 50 routines. |
+| Routine | `name`, `course` | Up to 120 characters each. |
+| | `references` | Up to 24, for the lessons it goes with. |
+| | `goals` | Up to 40. |
+| | `items` | Up to 40, in the order to practise them. |
+| Reference | `label` | Up to 120 characters. |
+| | `url` | An address beginning with `http://` or `https://`. |
+| | `at` | A place in it, up to 40 characters. Only shown. |
+| Goal | `kind` | Required: `changes` or `check`. |
+| | `chords`, `perMinute` | For `changes`: two chords, and 1 to 200. |
+| | `label` | For `check`, required: what to tick off. |
+| Item | `kind` | Required: `piece`, `changes` or `timed`. |
+| | `title`, `note` | Up to 120 and 2000 characters. |
+| | `minutes` | 1 to 120. |
+| | `references` | Up to 8. |
+| | `piece`, `pieceName` | For `piece`: an id or a file name, one required. |
+| | `mode`, `speed`, `loop` | For `piece`: `wait` or `tempo`, 20 to 200. |
+| | `chords` | For `changes`, required: two different chords. |
+| | `seconds`, `strict` | For `changes`: 10 to 600, and the judging. |
+| | `bpm` | For `timed`: a metronome at 30 to 300, or none. |
+
+A reference needs a label or an address. The chords are those of
+`src/chords.ts`: A, D, E, Am, Em, Dm, G, C, A7, D7, E7, G7, C7, B7, Fmaj7 and
+F. The built-in exercises are those of `src/exercises.ts`, such as
+`open-strings` and `c-major-scale`.
+
+To check a file written by hand or by a program, have the app's own reader
+go through it:
+
+```sh
+ROUTINES=<path> pnpm vitest run test/routines-file.test.ts --silent=false
+```
+
+It lists what was read and fails when anything the file states was left out,
+cut or brought into range.
+
 A file may come from anyone, so reading one is strict:
 
 *   Only the fields above are taken, each checked: text is cut to a bounded
@@ -275,15 +342,19 @@ A file may come from anyone, so reading one is strict:
     dropped.
 *   Text is shown as text. Markup in a name stays the characters it is.
 *   A file of more than a million characters is not read, and a file marked
-    with a later format is turned away with the advice to update.
+    with a later format is turned away with the advice to update. Files of
+    the first format, which had neither courses nor goals, are still read.
+*   Nothing in a file comes ticked off: a file is a plan to follow, and what
+    someone made of it stays with them.
 *   Everything read gets new ids, so an imported routine never replaces one
     that is there, and reading the same file twice gives two routines.
 
 A file carries no scores. An item for an imported score is written with the
 score's file name (`pieceName`); where the file is read, the item stays
 without its score until a score of that name is in the library, and finds it
-then. Built-in exercises are named by their ids, which are the same
-everywhere.
+then. A file written by hand can name a score that way without any id: "the
+score you will import as `riff.gp`". Built-in exercises are named by their
+ids (`piece`), which are the same everywhere.
 
 The app comes without routines. One that follows a course points to its
 lessons and holds none of them, and is for the player to put together.
@@ -430,6 +501,8 @@ at least 6 dB below the level gate, or room noise is taken for sound.
         is misjudged, adding the exported WAV and JSON and labelling them pins
         the fix down. The recordings are not part of the repository; without
         them these tests are skipped.
+    *   `routines-file.test.ts`: checks a file of routines the way the app
+        reads it.
     *   `inspect.test.ts`: prints, for a recording, the pitch and spectrum
         after every attack and when each step is accepted. It is for labelling
         new recordings and chasing misjudgements; the file explains its use.

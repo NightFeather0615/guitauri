@@ -83,6 +83,7 @@ button:disabled {
 
 h1,
 h2,
+h3,
 p {
   margin: 0;
 }
@@ -1026,6 +1027,32 @@ td:last-child {
 .note {
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+.page h3 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* What a routine works towards, under its plan. */
+.goals {
+  margin-top: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+.check {
+  min-height: 44px;
+  flex-wrap: nowrap;
+  cursor: pointer;
+}
+
+.check input {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin: 0 3px;
+  accent-color: var(--hit);
 }
 
 .item-form {

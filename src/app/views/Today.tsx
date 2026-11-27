@@ -14,10 +14,11 @@ import {
 import { locale, type Message, say, t } from "../i18n";
 import { nameOf } from "../library";
 import { MAX_PACK_SIZE, readPack } from "../pack";
-import { MAX_ROUTINES } from "../routine";
+import { MAX_ROUTINES, nextInCourse, type Routine } from "../routine";
 import {
   activeRoutine,
   addRoutine,
+  changeRoutine,
   hrefTo,
   importRoutines,
   planFrom,
@@ -25,7 +26,7 @@ import {
   practiseChanges,
   routines,
 } from "../store";
-import { type PlanItem, planFromRoutine, planToday } from "../today";
+import { goalStates, type PlanItem, planFromRoutine, planToday } from "../today";
 import { pieceKnown, pieceName, References } from "./items";
 
 /** The days of a week, Monday first, as the language names them. */
@@ -62,6 +63,87 @@ function startItem(item: PlanItem): void {
   } else {
     practise(item.source, { mode: item.mode, speed: item.speed, loop: item.loop, autoSpeed: true });
   }
+}
+
+function routineName(routine: Routine): string {
+  return routine.name === "" ? t("routine.unnamed") : routine.name;
+}
+
+/**
+ * What the routine works towards and how far the player is, and the way
+ * on to the routine after it. The goals are a guide: the way on is open
+ * whether they are reached or not.
+ */
+function Goals({ routine, records }: { routine: Routine; records: readonly PracticeRecord[] }) {
+  const states = goalStates(routine, records);
+  const next = nextInCourse(routines.value, routine.id);
+  if (states.length === 0 && next === null) {
+    return null;
+  }
+  const met = states.filter((state) => state.met).length;
+  const allMet = states.length > 0 && met === states.length;
+  const tick = (id: string, to: boolean) =>
+    changeRoutine(routine.id, {
+      goals: routine.goals.map((goal) => (goal.id === id && goal.kind === "check" ? { ...goal, met: to } : goal)),
+    });
+  return (
+    <div class="goals stack">
+      {states.length > 0 && (
+        <>
+          <div class="row spread">
+            <h3 id="goals-title">{t("today.goals")}</h3>
+            <span class="small muted" id="goals-met">
+              {t("today.goalsMet", { met, count: states.length })}
+            </span>
+          </div>
+          <ul class="plain stack" style={{ gap: "8px" }} aria-labelledby="goals-title">
+            {states.map(({ goal, met: reached, best }) =>
+              goal.kind === "check" ? (
+                <li key={goal.id}>
+                  <label class="row check">
+                    <input type="checkbox" checked={goal.met} onChange={(event) => tick(goal.id, event.currentTarget.checked)} />
+                    <span class="grow">{goal.label}</span>
+                  </label>
+                </li>
+              ) : (
+                <li key={goal.id} class="row">
+                  <div class={`badge ${reached ? "done" : ""}`} aria-hidden="true">
+                    {reached ? "✓" : ""}
+                  </div>
+                  <span class="grow" style={{ flexBasis: "160px" }}>
+                    {t("goal.changes", { chords: goal.chords.join(" ↔ "), rate: goal.perMinute })}
+                    <span class="sr-only">{reached ? `, ${t("goal.reached")}` : ""}</span>
+                  </span>
+                  <span class={`small num ${reached ? "good" : "muted"}`}>
+                    {best === null ? t("goal.none") : t("goal.best", { rate: best })}
+                  </span>
+                  <button
+                    type="button"
+                    class="button"
+                    aria-label={t("goal.countPair", { chords: goal.chords.join(" ↔ ") })}
+                    onClick={() => practiseChanges({ chords: goal.chords, seconds: 60 })}
+                  >
+                    {t("goal.count")}
+                  </button>
+                </li>
+              ),
+            )}
+          </ul>
+          <p class="small muted">{t("today.goalsNote")}</p>
+        </>
+      )}
+      {next !== null && (
+        <div class="row">
+          <span class="grow small good" style={{ flexBasis: "160px" }}>
+            {allMet ? t("today.allMet") : ""}
+          </span>
+          <button type="button" id="move-on" class={`button ${allMet ? "primary" : ""}`} onClick={() => planFrom(next.id)}>
+            {t("today.moveOn", { name: routineName(next) })}
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** The card that takes the player back to what was practised last. */
@@ -108,6 +190,7 @@ export function Today() {
   const minutes = Math.round(minutesOn(records, now));
   const all = routines.value.routines;
   const routine = activeRoutine();
+  const courses = [...new Set(all.map((one) => one.course).filter((course) => course !== ""))];
   const plan = routine === null ? planToday(records, now) : planFromRoutine(routine, records, now);
   const picker = useRef<HTMLInputElement>(null);
   /** What came of adding or importing a routine, and whether it went wrong. */
@@ -174,9 +257,14 @@ export function Today() {
       <div class="cards" style={{ alignItems: "flex-start" }}>
         <section class="card" style={{ flex: "2 1 520px" }} aria-labelledby="plan-title">
           <div class="row spread">
-            <h2 id="plan-title">
-              {routine === null ? t("today.plan") : routine.name === "" ? t("routine.unnamed") : routine.name}
-            </h2>
+            <div>
+              {routine !== null && routine.course !== "" && (
+                <div class="small muted" id="plan-course">
+                  {routine.course}
+                </div>
+              )}
+              <h2 id="plan-title">{routine === null ? t("today.plan") : routineName(routine)}</h2>
+            </div>
             <span class="small muted">
               {t(routine === null ? "today.planNote" : "today.routineNote", {
                 minutes: plan.reduce((sum, item) => sum + item.minutes, 0),
@@ -193,10 +281,23 @@ export function Today() {
                   onChange={(event) => planFrom(event.currentTarget.value === "" ? null : event.currentTarget.value)}
                 >
                   <option value="">{t("today.automatic")}</option>
-                  {all.map((one) => (
-                    <option key={one.id} value={one.id}>
-                      {one.name === "" ? t("routine.unnamed") : one.name}
-                    </option>
+                  {all
+                    .filter((one) => one.course === "")
+                    .map((one) => (
+                      <option key={one.id} value={one.id}>
+                        {routineName(one)}
+                      </option>
+                    ))}
+                  {courses.map((course) => (
+                    <optgroup key={course} label={course}>
+                      {all
+                        .filter((one) => one.course === course)
+                        .map((one) => (
+                          <option key={one.id} value={one.id}>
+                            {routineName(one)}
+                          </option>
+                        ))}
+                    </optgroup>
                   ))}
                 </select>
               </label>
@@ -278,6 +379,7 @@ export function Today() {
               );
             })}
           </ol>
+          {routine !== null && <Goals routine={routine} records={records} />}
         </section>
 
         <div class="stack" style={{ flex: "1 1 300px", gap: "20px" }}>

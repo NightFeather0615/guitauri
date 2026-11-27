@@ -24,8 +24,11 @@ import {
   completeUrl,
   findItem,
   MAX_ITEMS,
+  MAX_LESSONS,
   MAX_REFERENCES,
+  newGoal,
   newItem,
+  nextInCourse,
   readRoutines,
   readUrl,
   relinkScores,
@@ -36,6 +39,7 @@ import { judgingFor } from "../src/app/settings";
 import {
   CHANGE_PAIRS,
   FLUENT_CHANGES,
+  goalStates,
   itemsFromPlan,
   planFromRoutine,
   planToday,
@@ -292,6 +296,11 @@ describe("routines", () => {
       {
         id: "week-one",
         name: "  Week one  ",
+        course: "First steps",
+        goals: [
+          { id: "goal-a-d", kind: "changes", chords: ["A", "D"], perMinute: 30 },
+          { id: "goal-heart", kind: "check", label: "A and D by heart", met: true },
+        ],
         references: [
           { label: "Lesson 3", url: "https://example.com/lessons/3", at: "" },
           { label: "The book, chapter 2", url: null, at: "p. 42" },
@@ -411,6 +420,8 @@ describe("routines", () => {
     expect(long).toMatchObject({ kind: "timed", bpm: 300, minutes: 5 });
     expect(long.title).toHaveLength(120);
     expect(linked.references).toHaveLength(MAX_REFERENCES);
+    const lessons = Array.from({ length: 40 }, (_, i) => ({ label: `Lesson ${i}` }));
+    expect(readRoutines({ routines: [{ references: lessons }] }).routines[0].references).toHaveLength(MAX_LESSONS);
     expect(readRoutines("nonsense")).toEqual({ routines: [], active: null });
     expect(readRoutines(null)).toEqual({ routines: [], active: null });
   });
@@ -485,7 +496,7 @@ describe("routines", () => {
     const made = planToday([], noon(28));
     const items = itemsFromPlan(made);
     expect(items.map((item) => item.kind)).toEqual(["piece", "piece", "piece", "changes"]);
-    const copy: Routine = { id: "copy", name: "", references: [], items };
+    const copy: Routine = { id: "copy", name: "", course: "", references: [], goals: [], items };
     expect(readRoutines({ routines: [copy] }).routines[0]).toEqual(copy);
     const plan = planFromRoutine(copy, [], noon(28));
     expect(plan.map((item) => [item.source, item.mode, item.minutes])).toEqual(
@@ -493,12 +504,61 @@ describe("routines", () => {
     );
   });
 
+  test("goals are read like items: known kinds, known chords, numbers in range", () => {
+    const goals = [
+      { kind: "changes", chords: ["E", "Am"], perMinute: 100000 },
+      { kind: "changes", chords: ["E", "E"], perMinute: 30 },
+      { kind: "changes", chords: ["E", "H7"] },
+      { kind: "check", label: "   " },
+      { kind: "check", label: "  Tuned by ear  ", met: "yes" },
+      { kind: "speed", piece: "legato", speed: 100 },
+      "a goal",
+    ];
+    expect(readRoutines({ routines: [{ goals }] }).routines[0].goals).toMatchObject([
+      { kind: "changes", chords: ["E", "Am"], perMinute: 200 },
+      { kind: "check", label: "Tuned by ear", met: false },
+    ]);
+  });
+
+  test("a goal for changes is reached by the best run, one to tick off by the player", () => {
+    const states = (records: ChangesRecord[]) => goalStates(routine, records).map(({ met, best }) => [met, best]);
+    expect(states([])).toEqual([[false, null], [true, null]]);
+    expect(states([changes(["D", "A"], 26, 24)])).toEqual([[false, 24], [true, null]]);
+    // A run that was stopped says nothing; one in half a minute counts double.
+    expect(states([changes(["A", "D"], 26, 50, 60, false), changes(["A", "D"], 27, 15, 30)])).toEqual([
+      [true, 30],
+      [true, null],
+    ]);
+  });
+
+  test("the routines of a course follow each other, and others stand alone", () => {
+    const named = (id: string, course: string): Routine => ({ id, name: id, course, references: [], goals: [], items: [] });
+    const all = {
+      active: null,
+      routines: [named("a1", "A"), named("alone", ""), named("b1", "B"), named("a2", "A"), named("also", ""), named("a3", "A")],
+    };
+    expect(nextInCourse(all, "a1")?.id).toBe("a2");
+    expect(nextInCourse(all, "a2")?.id).toBe("a3");
+    expect(nextInCourse(all, "a3")).toBeNull();
+    expect(nextInCourse(all, "b1")).toBeNull();
+    expect(nextInCourse(all, "alone")).toBeNull();
+    expect(nextInCourse(all, "nowhere")).toBeNull();
+  });
+
+  test("a course named for a whole file is that of every routine naming none", () => {
+    const read = readRoutines({ course: " First steps ", routines: [{ name: "One" }, { name: "Two", course: "Another" }] });
+    expect(read.routines.map((one) => one.course)).toEqual(["First steps", "Another"]);
+  });
+
   test("a new item of each kind is one that reading keeps", () => {
     const items = (["piece", "changes", "timed"] as const).map((kind) => newItem(kind, "open-strings"));
-    expect(readRoutines({ routines: [{ id: "r", items }] }).routines[0]).toEqual({
+    const goals = [newGoal("changes"), newGoal("check", "Played a song to someone")];
+    expect(readRoutines({ routines: [{ id: "r", items, goals }] }).routines[0]).toEqual({
       id: "r",
       name: "",
+      course: "",
       references: [],
+      goals,
       items,
     });
   });
@@ -508,6 +568,11 @@ describe("routines as files", () => {
   const song: Routine = {
     id: "week-two",
     name: "Week two",
+    course: "First steps",
+    goals: [
+      { id: "goal-e-a", kind: "changes", chords: ["E", "A"], perMinute: 30 },
+      { id: "goal-song", kind: "check", label: "Played the song without the backing track", met: true },
+    ],
     references: [{ label: "Lesson 4", url: "https://example.com/lessons/4", at: "" }],
     items: [
       {
@@ -527,10 +592,14 @@ describe("routines as files", () => {
     ],
   };
 
-  /** A routine without the ids, which reading a file makes anew. */
+  /**
+   * A routine as a file carries it: without the ids, which reading makes
+   * anew, and with nothing ticked off.
+   */
   const content = (routine: Routine) => ({
     ...routine,
     id: "",
+    goals: routine.goals.map((goal) => ({ ...goal, id: "", ...(goal.kind === "check" ? { met: false } : {}) })),
     items: routine.items.map((item) => ({ ...item, id: "" })),
   });
 
@@ -540,11 +609,24 @@ describe("routines as files", () => {
       throw new Error(read.error);
     }
     expect(read.routines.map(content)).toEqual([content(song)]);
-    const ids = [read.routines[0].id, ...read.routines[0].items.map((item) => item.id)];
-    expect(new Set([...ids, "week-two", "song", "strum"]).size).toBe(6);
+    const [routine] = read.routines;
+    const ids = [routine.id, ...routine.items.map((item) => item.id), ...routine.goals.map((goal) => goal.id)];
+    expect(new Set([...ids, "week-two", "song", "strum", "goal-e-a", "goal-song"]).size).toBe(10);
     // Read twice, it is there twice, and neither copy takes the other's records.
     const again = readPack(writePack([song]));
-    expect("error" in again ? [] : again.routines[0].items.map((item) => item.id)).not.toEqual(ids.slice(1));
+    expect("error" in again ? [] : again.routines[0].items.map((item) => item.id)).not.toEqual(ids.slice(1, 3));
+  });
+
+  test("a file is a plan to follow: what was ticked off stays with the player", () => {
+    expect(JSON.parse(writePack([song])).routines[0].goals[1].met).toBe(false);
+    const ticked = JSON.stringify({ format: PACK_FORMAT, routines: [song] });
+    const read = readPack(ticked);
+    expect("error" in read ? null : read.routines[0].goals[1]).toMatchObject({ kind: "check", met: false });
+  });
+
+  test("a file of the first format is still read", () => {
+    const read = readPack(JSON.stringify({ format: "guitauri-routines/1", routines: [{ name: "Old", items: [{ kind: "timed" }] }] }));
+    expect("error" in read ? null : read.routines[0]).toMatchObject({ name: "Old", course: "", goals: [] });
   });
 
   test("a file says what it is, and anything else is turned away", () => {
@@ -554,7 +636,7 @@ describe("routines as files", () => {
     expect(readPack("null")).toEqual({ error: "notPack" });
     expect(readPack(JSON.stringify({ routines: [song] }))).toEqual({ error: "notPack" });
     expect(readPack(JSON.stringify({ format: "someone-else/1", routines: [song] }))).toEqual({ error: "notPack" });
-    expect(readPack(JSON.stringify({ format: "guitauri-routines/2", routines: [song] }))).toEqual({ error: "newer" });
+    expect(readPack(JSON.stringify({ format: "guitauri-routines/3", routines: [song] }))).toEqual({ error: "newer" });
     expect(readPack(JSON.stringify({ format: PACK_FORMAT, routines: [] }))).toEqual({ error: "empty" });
     expect(readPack(JSON.stringify({ format: PACK_FORMAT }))).toEqual({ error: "empty" });
     expect(readPack(" ".repeat(MAX_PACK_SIZE + 1))).toEqual({ error: "tooLarge" });
@@ -582,7 +664,7 @@ describe("routines as files", () => {
       throw new Error(read.error);
     }
     const [routine] = read.routines;
-    expect(Object.keys(routine).sort()).toEqual(["id", "items", "name", "references"]);
+    expect(Object.keys(routine).sort()).toEqual(["course", "goals", "id", "items", "name", "references"]);
     expect(routine.references).toEqual([]);
     expect(routine.items).toHaveLength(1);
     expect(Object.keys(routine.items[0]).sort()).toEqual(["bpm", "id", "kind", "minutes", "note", "references", "title"]);
@@ -620,6 +702,8 @@ describe("routines as files", () => {
     const [routine] = read.routines;
     expect(routine.name).toBe("Week one");
     expect(routine.references).toHaveLength(1);
+    expect(routine.course).toBe("First steps");
+    expect(routine.goals.map((goal) => goal.kind)).toEqual(["changes", "check"]);
     expect(routine.items.map((item) => item.kind)).toEqual(["changes", "piece", "timed"]);
     expect(routine.items[2].references).toEqual([
       { label: "The book", url: null, at: "p. 42" },
@@ -629,10 +713,26 @@ describe("routines as files", () => {
     expect(routine).toMatchObject(JSON.parse(example).routines[0]);
   });
 
+  test("an item may name its score by file name alone, and waits for it", () => {
+    const text = JSON.stringify({
+      format: PACK_FORMAT,
+      routines: [{ items: [{ kind: "piece", pieceName: "riff.gp", mode: "tempo" }, { kind: "piece" }] }],
+    });
+    const read = readPack(text);
+    if ("error" in read) {
+      throw new Error(read.error);
+    }
+    expect(read.routines[0].items).toMatchObject([{ kind: "piece", piece: "", pieceName: "riff.gp", mode: "tempo" }]);
+    const all = { routines: read.routines, active: null };
+    expect(relinkScores(all, [{ id: "file:riff", name: "riff.gp" }]).routines[0].items[0]).toMatchObject({
+      piece: "file:riff",
+    });
+  });
+
   test("the file is named after the routine, in a way every system takes", () => {
-    expect(packFileName(song)).toBe("Week two.guitauri.json");
-    expect(packFileName({ ...song, name: 'a/b\\c:d*e?f"g<h>i|j' })).toBe("a b c d e f g h i j.guitauri.json");
-    expect(packFileName({ ...song, name: "" })).toBe("routine.guitauri.json");
+    expect(packFileName("Week two")).toBe("Week two.guitauri.json");
+    expect(packFileName('a/b\\c:d*e?f"g<h>i|j')).toBe("a b c d e f g h i j.guitauri.json");
+    expect(packFileName("")).toBe("routine.guitauri.json");
   });
 });
 

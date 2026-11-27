@@ -161,7 +161,7 @@ export function addRoutine(name: string, items: RoutineItem[] = []): Routine | n
   if (routines.value.routines.length >= MAX_ROUTINES) {
     return null;
   }
-  const routine: Routine = { id: newId(), name, references: [], items };
+  const routine: Routine = { id: newId(), name, course: "", references: [], goals: [], items };
   keep({ routines: [...routines.value.routines, routine], active: routine.id });
   return routine;
 }
