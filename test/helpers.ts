@@ -1,0 +1,22 @@
+import { Analyzer, type Frame } from "../src/dsp/analyzer";
+
+export const SAMPLE_RATE = 48000;
+
+/** Conditions: clean, and through an imitation of a small microphone. */
+export const CONDITIONS = [
+  { name: "clean", noise: 0.001, highPass: undefined },
+  { name: "small mic", noise: 0.003, highPass: 250 },
+];
+
+/** Runs `signal` through an analyzer and hands every frame to `visit`. */
+export function analyze(
+  signal: Float32Array,
+  visit: (frame: Frame) => void,
+  sampleRate = SAMPLE_RATE,
+): void {
+  const analyzer = new Analyzer(sampleRate);
+  const hop = analyzer.hopSize;
+  for (let i = 0; i + hop <= signal.length; i += hop) {
+    visit(analyzer.push(signal.subarray(i, i + hop)));
+  }
+}

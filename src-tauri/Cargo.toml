@@ -1,0 +1,23 @@
+[package]
+name = "guitauri"
+version = "0.1.0"
+description = "Guitar practice with microphone-based judging"
+edition = "2024"
+rust-version = "1.90"
+
+[lib]
+name = "guitauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.7.6", features = [] }
+
+[dependencies]
+tauri = { version = "2.12.7", features = [] }
+tauri-plugin-process = "2"
+# The plugin settings are compiled in as JSON.
+serde_json = "1"
+
+# Phones are updated through their app stores.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"

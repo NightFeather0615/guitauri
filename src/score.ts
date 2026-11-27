@@ -1,0 +1,86 @@
+import type { model } from "@coderline/alphatab";
+import { midiToName } from "./dsp/notes";
+import type { Target } from "./dsp/verifier";
+
+/** Ticks per quarter note in alphaTab's timing. */
+export const TICKS_PER_QUARTER = 960;
+
+/** One beat of the score that the player has to play. */
+export interface Step extends Target {
+  beat: model.Beat;
+  /** What to play, for display. */
+  label: string;
+  legato: boolean;
+  /** When it begins, in ticks from the beginning of the score. */
+  tick: number;
+  /** Index of the bar it is in. */
+  bar: number;
+}
+
+/** The timing of one bar. */
+export interface BarInfo {
+  /** When it begins, in ticks from the beginning of the score. */
+  tick: number;
+  /** Its length in ticks; shorter than the metre says for a pick-up bar. */
+  ticks: number;
+  /** Beats per bar and the length of one, as the time signature has them. */
+  beats: number;
+  beatTicks: number;
+}
+
+/** Lists the timing of every bar of a score. Repeats are not unrolled. */
+export function barsOf(score: model.Score): BarInfo[] {
+  return score.masterBars.map((bar) => ({
+    tick: bar.start,
+    ticks: bar.calculateDuration(),
+    beats: bar.timeSignatureNumerator,
+    beatTicks: (TICKS_PER_QUARTER * 4) / bar.timeSignatureDenominator,
+  }));
+}
+
+/**
+ * Lists the beats of a track that contain notes to play, in score order.
+ *
+ * Rests, tied notes and dead notes produce no sound of their own and are
+ * left out. Repeats are not unrolled: every bar appears once.
+ */
+export function extractSteps(score: model.Score, trackIndex: number): Step[] {
+  const steps: Step[] = [];
+  const staff = score.tracks[trackIndex]?.staves.find((s) => !s.isPercussion);
+  if (staff === undefined) {
+    return steps;
+  }
+  const strings = staff.tuning.length;
+  for (const bar of staff.bars) {
+    for (const beat of bar.voices[0]?.beats ?? []) {
+      if (beat.isRest || beat.isEmpty) {
+        continue;
+      }
+      const notes = beat.notes
+        .filter((note) => !note.isTieDestination && !note.isDead)
+        .sort((a, b) => a.realValue - b.realValue);
+      if (notes.length === 0) {
+        continue;
+      }
+      const names = notes.map((note) => midiToName(note.realValue));
+      let label = names.join(" ");
+      if (notes.length === 1 && strings > 0) {
+        // The model counts strings from the lowest; players count from the highest.
+        label += `（${strings - notes[0].string + 1} 弦 ${notes[0].fret} 格）`;
+      }
+      // Begun by the fretting hand alone: no pluck to listen for.
+      const legato = notes.every(
+        (note) => note.isHammerPullDestination || note.slideOrigin !== null,
+      );
+      steps.push({
+        beat,
+        pitches: notes.map((note) => note.realValue),
+        label,
+        legato,
+        tick: beat.absolutePlaybackStart,
+        bar: bar.index,
+      });
+    }
+  }
+  return steps;
+}
