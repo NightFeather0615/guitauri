@@ -1,21 +1,24 @@
 # Guitauri
 
 Guitauri listens to a guitar through a microphone or an audio interface and
-judges whether the notes of a score were played. It began as a prototype to find
-out how well an acoustic guitar can be judged through a microphone, and is
-growing practice features on top of that:
+judges whether the notes of a score were played.
 
 *   **Wait mode**: the score moves on once a step is played right. Time does not
     matter.
 *   **Tempo mode**: play along with a metronome. Every note is judged on whether
     it was right, and on how early or late it came. A range of bars can be
     looped, and sped up automatically when a pass goes well.
-*   A tuner and a metronome.
+*   **Today**: a short plan for the day made from what was practised before,
+    the minutes practised this week, and the bars that go wrong most often.
+*   **Library**: built-in exercises and imported Guitar Pro or MusicXML scores,
+    each with the best speed reached.
+*   A tuner, a metronome and a measurement of the audio latency.
 
 It is a web app, packaged for the desktop with [Tauri](https://tauri.app/).
 Scores are rendered and read with [alphaTab](https://alphatab.net/). The
 interface is in Traditional Chinese for now; this document gives the labels as
-they appear on screen, with a translation.
+they appear on screen, with a translation. It is laid out for a desktop or a
+tablet; a phone is too small to practise from.
 
 ## Running
 
@@ -99,25 +102,41 @@ real recordings yet.
 
 ## Using it
 
-1.  Press 「開始聆聽」 (start listening) and check under 「即時偵測」 (live
-    detection) that the level and the note name respond.
-1.  Tune the six strings with the 「調音器」 (tuner). Play one open string at a
-    time. 「自動」 (automatic) works out which string it is; a string can also
-    be chosen by hand.
-1.  Choose a built-in exercise, or load a Guitar Pro or MusicXML file. 「小節」
-    (bars) narrows the practice down to a passage.
-1.  Choose a mode and press 「開始練習」 (start practising).
+The app has four screens, reached from the rail on the left.
+
+1.  **「設定」 (setup)**, once, and again after changing microphone, interface or
+    headphones:
+    *   Choose the input under 「輸入裝置」 and press 「開始聆聽」 (start
+        listening). Strum hard once: the level should stay in the range marked
+        「剛好」 (just right).
+    *   Tune the six strings with the 「調音器」 (tuner). Play one open string at
+        a time. 「自動」 (automatic) works out which string it is; a string can
+        also be chosen by hand.
+    *   Measure the latency before using tempo mode. See the next section.
+    *   「判定的嚴格程度」 (strictness) has three settings. The single thresholds
+        behind them can be changed under 「進階」 (advanced).
+1.  **「曲庫」 (library)**: choose a built-in exercise, or import a score with
+    「匯入樂譜」 or by dropping the file onto the page. Imported scores are kept
+    on the device, in the browser's storage.
+1.  **「練習」 (practice)**: choose the mode and, if only a passage is wanted, the
+    bars, then press 「開始」 (start).
     *   Wait mode: play what the score marks. It moves on to the next note once
         the current one is judged right.
-    *   Tempo mode: after a bar of count-in, play in time. See the next
-        section.
-1.  「匯出樣本（WAV＋JSON）」 (export sample) saves the session. Every session is
-    recorded from the moment it starts. The two files share a name, made of the
-    exercise and the starting time, such as `open-strings_20261127-090544.wav`
-    and `.json`. A browser asks once whether the page may download several
-    files.
-1.  Anything unusual, such as a note played wrong on purpose, can be written
-    into 「備註」 (note) beforehand. It is stored in the JSON.
+    *   Tempo mode: after a bar of count-in, play in time.
+
+    Under each note the score shows how it went. When the session ends, the
+    screen sums it up: every pass, how early or late the notes came, and which
+    bars went wrong.
+1.  **「今日」 (today)** lists what to practise today and starts each item with
+    the right mode and speed. The plan is a warm-up, the first built-in
+    exercise not yet mastered at full speed, and the one after it.
+
+### Reporting a misjudgement
+
+Every session is recorded from the moment it starts. When something was judged
+wrongly, write what into the field under the results and press 「匯出樣本
+（WAV＋JSON）」 (export sample). The two files share a name, made of the piece
+and the starting time, such as `open-strings_20261127-090544.wav` and `.json`.
 
 In the JSON, `acceptedAtSeconds` and `onsetsSeconds` count from the beginning
 of the recording, so they can be laid directly over the audio. For tempo mode
@@ -127,8 +146,8 @@ kept for ten minutes at most.
 
 ## Tempo mode
 
-Every note has its time. The right note within the tolerance (「容許誤差」)
-around that time is a hit, shown with how many milliseconds early or late it
+Every note has its time. The right note within the tolerance around that time
+(150 ms at the standard strictness) is a hit, shown with how many milliseconds early or late it
 came. Between notes that are closer together than twice the tolerance, the
 boundary lies halfway. The outcome is drawn into the score under each note:
 green for on time (within 50 ms), yellow for early or late, red for a miss.
@@ -139,18 +158,17 @@ no attack at all.
 *   **Speed** (「速度」) is a percentage of the tempo the score gives. It holds
     for a whole pass; tempo changes inside the score are not followed.
 *   **Loop** (「循環」) starts the next pass after the last bar, with a bar of
-    count-in in between. With automatic speed-up, a pass that hits nine notes
-    in ten raises the speed of the next one by 5 %, up to 100 %.
-*   With the **metronome sound** (「節拍器聲音」) off, only the count-in
-    clicks. The clicks are deliberately pitched above 5 kHz, where the attack
+    count-in in between. With 「自動加速」 (automatic speed-up), a pass that hits
+    nine notes in ten raises the speed of the next one by 5 %, up to 100 %.
+*   With the **metronome** (「節拍器」) off, only the count-in clicks. The clicks are deliberately pitched above 5 kHz, where the attack
     detector does not listen, so through speakers they are not taken for
     playing.
-*   **Latency** (「延遲補償」) is the time from a click being scheduled to a
+*   **Latency** (「延遲校正」 on the setup screen) is the time from a click being scheduled to a
     note played exactly on it being detected. It covers the speakers or
     headphones, the microphone and the detection itself. Without a
     measurement, it is estimated from what the browser reports, which can be
-    far off, most of all with Bluetooth headphones. So press 「校正延遲」
-    (measure latency) before the first use:
+    far off, most of all with Bluetooth headphones. So press 「開始校正」
+    (start measuring) before the first use:
     *   Through speakers: stay quiet and let the microphone hear the eight
         beeps.
     *   With headphones: pluck one string along with every beep. The result
@@ -162,20 +180,17 @@ no attack at all.
 
 ## How notes are judged
 
-The chips under 「請彈」 (play) show the live values behind the judgement.
-Green means that a condition holds.
-
-*   A single note can be accepted in three ways, and the results table says
-    which under 「判定方式」. Each asks for a sign that the note has *just
+*   A single note can be accepted in three ways; an exported sample says which
+    under `via`. Each asks for a sign that the note has *just
     begun*: open strings ring for seconds, so hearing the right pitch does not
     mean it was played.
-    *   「音高」 (pitch): after an attack, the monophonic pitch is right and
+    *   `pitch`: after an attack, the monophonic pitch is right and
         its fundamental is louder than before the attack.
-    *   「頻譜」 (spectrum): after an attack, the expected fundamental is
+    *   `spectrum`: after an attack, the expected fundamental is
         there, several of its harmonics stand out of the noise and have grown
         together, and no lower note explains them. This covers notes played
         while other strings ring.
-    *   「無起音」 (no attack): without an attack, several harmonics of the
+    *   `legato`: without an attack, several harmonics of the
         expected note at least double. Only for notes that the score marks as
         a hammer-on, pull-off or slide.
 *   An ordinary note needs an attack, and about the loudness of the notes
@@ -191,7 +206,7 @@ Green means that a condition holds.
         strum brought count; strings still ringing from the chord before and
         the hum of a pickup do not.
 
-    Notes marked 「無法單獨確認」 (cannot be confirmed on their own) coincide
+    Some notes of a chord cannot be confirmed on their own: they coincide
     with an overtone of a lower expected note, such as an octave double. One
     microphone cannot tell them apart. When such a string is silent, that goes
     unnoticed, but a different note in its place is caught by the third check:
@@ -201,10 +216,9 @@ Green means that a condition holds.
     A under a D chord, or the open low E under a C chord. Any other extra bass
     string still fails the chord, such as the low E under a D chord.
 
-All thresholds can be changed while playing under 「判定門檻」 (thresholds).
-「底噪」 (noise floor) next to the level is the quietest level since listening
-began. It should lie at least 6 dB below the level gate, or room noise is taken
-for sound.
+The thresholds can be changed under 「進階」 on the setup screen. The noise
+floor shown there is the quietest level since listening began. It should lie
+at least 6 dB below the level gate, or room noise is taken for sound.
 
 ## Layout
 
@@ -229,10 +243,22 @@ for sound.
     carries its time on the clock of the audio context. The metronome plays on
     the same clock, which is what lets the two be compared.
 *   `src/update.ts`: updates of the desktop app.
-*   `src/main.ts`: the interface.
+*   `src/app/`: the app itself, built with [Preact](https://preactjs.com/).
+    *   `engine.ts`: everything behind the screens: listening, running a
+        session in either mode, measuring latency, the metronome, exporting a
+        sample. It publishes its state as signals and never touches the page.
+    *   `settings.ts`: what the user has set up, and the thresholds each
+        strictness stands for.
+    *   `history.ts`: the record of past sessions and what is read from it:
+        minutes per day, the streak, the best speed of a piece, weak bars.
+    *   `today.ts`: the plan for the day.
+    *   `library.ts`: the pieces, and imported scores in IndexedDB.
+    *   `store.ts`: which screen is open and how the practice screen is set.
+    *   `views/`: the four screens.
 *   `src-tauri/`: the shell of the desktop app (Rust).
 *   `test/`: tests of the detection core.
     *   `dsp.test.ts`, `verify.test.ts`, `tempo.test.ts`: synthesized plucks.
+    *   `app.test.ts`: settings, history and the plan for the day.
     *   `electric.test.ts`: an electric guitar plugged straight in, likewise
         synthesized.
     *   `recordings.test.ts`: replays recordings of a real guitar from
@@ -280,6 +306,12 @@ for sound.
 *   Hammer-ons and pull-offs are only accepted where the score marks them.
     Everywhere else a note has to be plucked.
 *   Repeats are not unrolled: every bar is played once.
+*   The screens themselves have no automated tests. They were checked by
+    driving the app in a browser with a synthesized recording as the
+    microphone.
+*   The record of past sessions and the settings live in the browser's
+    storage on one device. They are not synchronized or backed up, and the
+    desktop app and a browser do not share them.
 
 ## Licence
 

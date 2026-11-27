@@ -18,7 +18,7 @@ const DM = "(1.1 3.2 2.3 0.4)";
 export const EXERCISES: Exercise[] = [
   {
     id: "open-strings",
-    name: "空弦（單音，由低到高再回來）",
+    name: "空弦（由低到高再回來）",
     tex: `\\title "空弦"
 \\tempo 60
 :2 0.6 0.5 | 0.4 0.3 | 0.2 0.1 | 0.1 0.2 | 0.3 0.4 | 0.5 0.6`,
@@ -32,21 +32,21 @@ export const EXERCISES: Exercise[] = [
   },
   {
     id: "low-chromatic",
-    name: "低音弦半音階（測試低頻的半音分辨）",
+    name: "低音弦半音階",
     tex: `\\title "低音弦半音階"
 \\tempo 60
 :4 0.6 1.6 2.6 3.6 | 4.6 0.5 1.5 2.5 | 3.5 4.5 0.4 1.4`,
   },
   {
     id: "repeated-notes",
-    name: "同音連彈（測試起音偵測）",
+    name: "同音連彈",
     tex: `\\title "同音連彈"
 \\tempo 60
 :4 0.3 0.3 0.3 0.3 | 0.6 0.6 0.6 0.6 | 1.2 1.2 1.2 1.2`,
   },
   {
     id: "legato",
-    name: "搥弦與勾弦（沒有撥弦的音）",
+    name: "搥弦與勾弦",
     tex: `\\title "搥弦與勾弦"
 \\tempo 60
 :4 0.3 {h} 2.3 2.3 {h} 0.3 | 5.2 {h} 7.2 7.2 {h} 5.2 | 0.4 {h} 2.4 2.4 {h} 0.4`,
@@ -60,7 +60,7 @@ export const EXERCISES: Exercise[] = [
   },
   {
     id: "chord-changes",
-    name: "和弦轉換（含同和弦重複刷）",
+    name: "和弦轉換（G C D Em Am）",
     tex: `\\title "和弦轉換"
 \\tempo 60
 :2 ${G} ${G} | ${C} ${C} | ${D} ${D} | ${G} ${EM} | ${AM} ${D} | ${G} ${G}`,

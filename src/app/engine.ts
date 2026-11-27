@@ -1,0 +1,893 @@
+/**
+ * Everything behind the screens: listening, judging a practice session,
+ * measuring latency, and remembering what was practised. The screens read
+ * the signals exported here and call the functions; nothing here touches
+ * the page.
+ */
+import type * as alphaTab from "@coderline/alphatab";
+import { batch, type Signal, signal } from "@preact/signals";
+import { type Capture, type ChannelChoice, encodeWav, listInputs, startCapture } from "../audio";
+import { Analyzer, type Frame } from "../dsp/analyzer";
+import { midiToName } from "../dsp/notes";
+import { WaitModeSession } from "../dsp/session";
+import { type TimedResult, TempoSession } from "../dsp/tempo";
+import { Tuner, type TunerReading } from "../dsp/tuner";
+import type { MatchKind } from "../dsp/verifier";
+import { measureLatency, Metronome, playClick } from "../metronome";
+import { DEFAULT_SPEED_RULE, nextSpeed, type PassPlan, planPass, summarize } from "../plan";
+import { type BarInfo, barsOf, extractSteps, type Step } from "../score";
+import { loadHistory, type PassRecord, saveHistory, type SessionRecord } from "./history";
+import { loadScore, type Piece } from "./library";
+import { type Judging, judgingFor, loadSettings, saveSettings, type Settings } from "./settings";
+
+// --- Settings and history ----------------------------------------------------
+
+export const settings = signal<Settings>(loadSettings());
+export const history = signal<SessionRecord[]>(loadHistory());
+
+export function updateSettings(patch: Partial<Settings>): void {
+  settings.value = { ...settings.value, ...patch };
+  saveSettings(settings.value);
+}
+
+function currentJudging(): Judging {
+  return judgingFor(settings.value.strictness, settings.value.overrides);
+}
+
+/** Sets a signal only when the value differs, to spare the screen. */
+function set<T>(target: Signal<T>, value: T): void {
+  if (target.value !== value) {
+    target.value = value;
+  }
+}
+
+// --- Listening ---------------------------------------------------------------
+
+export const listening = signal(false);
+export const inputLabel = signal("");
+export const inputError = signal("");
+export const channel = signal<ChannelChoice | null>(null);
+export const devices = signal<MediaDeviceInfo[]>([]);
+/** Level of the input in dBFS, rounded, or null when not listening. */
+export const levelDb = signal<number | null>(null);
+/** The quietest level since listening began: the room without playing. */
+export const noiseFloorDb = signal<number | null>(null);
+export const clipped = signal(false);
+/** The note heard right now, when it is a clear single one. */
+export const heardNote = signal("");
+/** What the tuner reads, with cents rounded; the string it is locked to. */
+export const tuning = signal<TunerReading | null>(null);
+export const tunerLock = signal<number | null>(null);
+/** The latency the browser lets expect, in milliseconds. */
+export const latencyEstimate = signal(0);
+
+/** Samples at or beyond this level count as clipped. */
+const CLIP_LEVEL = 0.985;
+
+/** Seconds from the beginning of a note to the frame reporting its attack. */
+const DETECTION = 0.02;
+
+let capture: Capture | null = null;
+let analyzer: Analyzer | null = null;
+let lastFrame: Frame | null = null;
+let lastClipAt = -Infinity;
+let smoothedDb: number | null = null;
+let framesHeard = 0;
+const tuner = new Tuner();
+
+/**
+ * What to add to the time of a frame to get the time on the clock of the
+ * audio context at which the frame ended. Null until the first block.
+ */
+let clockOffset: number | null = null;
+
+export async function refreshDevices(): Promise<void> {
+  if (navigator.mediaDevices === undefined) {
+    return;
+  }
+  const inputs = await listInputs();
+  devices.value = inputs.filter((input) => input.deviceId !== "" && input.deviceId !== "default");
+}
+
+/** Whether the page may use a microphone at all. */
+export function canListen(): boolean {
+  return navigator.mediaDevices !== undefined;
+}
+
+export async function listen(): Promise<boolean> {
+  if (capture !== null) {
+    return true;
+  }
+  if (!canListen()) {
+    inputError.value = "這個頁面需要在 localhost 或 HTTPS 下開啟才能使用麥克風。";
+    return false;
+  }
+  try {
+    capture = await startCapture(settings.value.deviceId, (sampleRate) => {
+      const created = new Analyzer(sampleRate);
+      analyzer = created;
+      return {
+        hopSize: created.hopSize,
+        onBlock,
+        onChannel(choice) {
+          channel.value = choice;
+        },
+      };
+    });
+  } catch (error) {
+    analyzer = null;
+    inputError.value = `無法開啟麥克風：${error instanceof Error ? error.message : String(error)}`;
+    return false;
+  }
+  const context = capture.context;
+  batch(() => {
+    listening.value = true;
+    inputError.value = "";
+    inputLabel.value = capture?.label || "麥克風";
+    latencyEstimate.value = Math.round(
+      ((context.outputLatency || context.baseLatency || 0) + (capture?.inputLatency ?? 0) + DETECTION) * 1000,
+    );
+  });
+  void refreshDevices();
+  return true;
+}
+
+export async function stopListening(): Promise<void> {
+  if (capture === null) {
+    return;
+  }
+  stopPractice();
+  const stopping = capture;
+  capture = null;
+  analyzer = null;
+  lastFrame = null;
+  clockOffset = null;
+  calibrating = null;
+  smoothedDb = null;
+  framesHeard = 0;
+  tuner.reset();
+  batch(() => {
+    listening.value = false;
+    channel.value = null;
+    levelDb.value = null;
+    noiseFloorDb.value = null;
+    tuning.value = null;
+    heardNote.value = "";
+  });
+  await stopping.stop();
+}
+
+/** Chooses the input device, and listens to it at once if listening. */
+export async function chooseDevice(deviceId: string): Promise<void> {
+  updateSettings({ deviceId });
+  if (capture !== null) {
+    await stopListening();
+    await listen();
+  }
+}
+
+export function lockTuner(string: number | null): void {
+  tuner.locked = string;
+  tuner.reset();
+  tunerLock.value = string;
+}
+
+/** Waits for the first block, which sets the clocks against each other. */
+async function clockReady(): Promise<boolean> {
+  for (let i = 0; i < 60 && clockOffset === null && capture !== null; i++) {
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  return clockOffset !== null;
+}
+
+/**
+ * Time in seconds from a click being scheduled to a note played exactly on
+ * it being reported: what the player's notes are shifted by.
+ */
+function latencySeconds(): number {
+  return (settings.value.latencyMs ?? latencyEstimate.value) / 1000;
+}
+
+// --- The piece ---------------------------------------------------------------
+
+export const piece = signal<Piece | null>(null);
+export const score = signal<alphaTab.model.Score | null>(null);
+export const trackIndex = signal(0);
+/** Every step of the chosen track, and the bars of the score. */
+export const steps = signal<Step[]>([]);
+export const bars = signal<BarInfo[]>([]);
+export const pieceError = signal("");
+
+/** Opens a piece for practice, ending whatever was going on. */
+export async function openPiece(opened: Piece): Promise<void> {
+  endPractice();
+  try {
+    const loaded = await loadScore(opened.id);
+    batch(() => {
+      piece.value = opened;
+      score.value = loaded;
+      trackIndex.value = 0;
+      bars.value = barsOf(loaded);
+      steps.value = extractSteps(loaded, 0);
+      pieceError.value = "";
+    });
+  } catch (error) {
+    pieceError.value = `樂譜載入失敗：${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+export function chooseTrack(index: number): void {
+  if (score.value === null) {
+    return;
+  }
+  endPractice();
+  batch(() => {
+    trackIndex.value = index;
+    steps.value = extractSteps(score.value as alphaTab.model.Score, index);
+  });
+}
+
+/** The tempo the score gives, in quarter notes per minute. */
+export function scoreTempo(): number {
+  const tempo = score.value?.tempo ?? 0;
+  return tempo > 0 ? tempo : 120;
+}
+
+// --- Practice ----------------------------------------------------------------
+
+/** How a session is to run. Bars count from zero and are both inclusive. */
+export interface PracticeConfig {
+  mode: "wait" | "tempo";
+  from: number;
+  to: number;
+  /** Tempo mode: speed in percent of the score's tempo. */
+  speed: number;
+  loop: boolean;
+  autoSpeed: boolean;
+  /** Whether the metronome clicks beyond the count-in. */
+  click: boolean;
+}
+
+/** How one step went. */
+export interface Outcome {
+  kind: "hit" | "early" | "late" | "miss";
+  /** What to tell the player. */
+  text: string;
+  /** Seconds from the beat; positive is late. Null without a timing. */
+  error: number | null;
+  via: MatchKind | null;
+}
+
+export type Phase = "idle" | "countIn" | "playing" | "finished" | "stopped";
+
+export const phase = signal<Phase>("idle");
+export const mode = signal<"wait" | "tempo">("wait");
+/** The steps being played, in order, and how each went so far. */
+export const rangeSteps = signal<Step[]>([]);
+export const outcomes = signal<(Outcome | null)[]>([]);
+/** Index into `rangeSteps` of the step that is due, or -1. */
+export const currentStep = signal(-1);
+/** Beats left of the count-in, or null outside it. */
+export const countIn = signal<number | null>(null);
+/** Tempo mode: the pass that is going, counted from one, and its speed. */
+export const passNumber = signal(0);
+export const passSpeed = signal(100);
+export const passBpm = signal(0);
+/** Tempo mode: the passes of this session that were played to the end. */
+export const passes = signal<PassRecord[]>([]);
+/** Wait mode: attacks heard for the current step. */
+export const attempts = signal(0);
+/** Wait mode: steps that needed more than one attack. */
+export const retried = signal(0);
+/** Whether a recording of the session exists that can be exported. */
+export const canExport = signal(false);
+
+/** A hit within this many seconds of the beat counts as on time. */
+const ON_TIME = 0.05;
+
+/** The audio of one practice session, recorded from the moment it starts. */
+interface Take {
+  blocks: Float32Array[];
+  sampleRate: number;
+  device: string;
+  startedAt: Date;
+  /** Analyzer time at which the recording begins; set by the first block. */
+  start: number | null;
+  /** Times of all attacks, in seconds from the start of the recording. */
+  onsets: number[];
+  truncated: boolean;
+}
+
+/** Longest take that is kept, in seconds. */
+const MAX_TAKE_SECONDS = 600;
+
+/** One time through the chosen bars in tempo mode. */
+interface Pass {
+  speed: number;
+  plan: PassPlan;
+  /** Time on the context's clock at which the first bar begins. */
+  downbeat: number;
+  /** For each step of the plan, the frame time its attack is expected at. */
+  expected: number[];
+  session: TempoSession;
+  /** What the clicks play into; cut off to silence them. */
+  output: GainNode;
+  latency: number;
+  tolerance: number;
+}
+
+let config: PracticeConfig | null = null;
+let judging: Judging = currentJudging();
+let take: Take | null = null;
+let running = false;
+let waitSession: WaitModeSession | null = null;
+let pass: Pass | null = null;
+let finishedPasses: Pass[] = [];
+let nextPassTimer = 0;
+let sessionStartedAt = 0;
+
+function describeTimed(result: TimedResult): Outcome {
+  const base = { error: result.error, via: result.via };
+  if (!result.hit) {
+    return { ...base, kind: "miss", text: result.heard ? "彈錯" : "沒彈到" };
+  }
+  if (result.error === null || Math.abs(result.error) <= ON_TIME) {
+    return { ...base, kind: "hit", text: "準" };
+  }
+  return result.error < 0
+    ? { ...base, kind: "early", text: "偏早" }
+    : { ...base, kind: "late", text: "偏晚" };
+}
+
+/** Starts a session on the open piece. Returns false if it could not. */
+export async function startPractice(wanted: PracticeConfig): Promise<boolean> {
+  stopRun();
+  const inRange = steps.value.filter((step) => step.bar >= wanted.from && step.bar <= wanted.to);
+  if (inRange.length === 0) {
+    pieceError.value = "這幾個小節沒有可彈奏的音";
+    return false;
+  }
+  if (!(await listen()) || capture === null) {
+    return false;
+  }
+  if (wanted.mode === "tempo" && !(await clockReady())) {
+    return false;
+  }
+  config = wanted;
+  judging = currentJudging();
+  take = {
+    blocks: [],
+    sampleRate: capture.sampleRate,
+    device: capture.label,
+    startedAt: new Date(),
+    start: null,
+    onsets: [],
+    truncated: false,
+  };
+  sessionStartedAt = Date.now();
+  running = true;
+  waitSession = null;
+  pass = null;
+  finishedPasses = [];
+  batch(() => {
+    pieceError.value = "";
+    mode.value = wanted.mode;
+    rangeSteps.value = inRange;
+    outcomes.value = inRange.map(() => null);
+    passes.value = [];
+    passNumber.value = 0;
+    attempts.value = 0;
+    retried.value = 0;
+    canExport.value = true;
+    countIn.value = null;
+  });
+  if (wanted.mode === "tempo") {
+    beginPass(wanted.speed, capture.context.currentTime + 0.4);
+  } else {
+    waitSession = new WaitModeSession(inRange, judging.options);
+    batch(() => {
+      currentStep.value = 0;
+      phase.value = "playing";
+    });
+  }
+  return true;
+}
+
+/**
+ * Starts a pass whose count-in begins at `start` on the context's clock.
+ * The count-in always clicks; the bars themselves only if asked for.
+ */
+function beginPass(speed: number, start: number): void {
+  if (capture === null || clockOffset === null || config === null) {
+    return;
+  }
+  const context = capture.context;
+  const plan = planPass(steps.value, bars.value, config.from, config.to, (scoreTempo() * speed) / 100);
+  const downbeat = start + plan.countIn;
+  const latency = latencySeconds();
+  judging = currentJudging();
+  const offset = clockOffset;
+  const expected = plan.steps.map((step) => downbeat + step.offset + latency - offset);
+  const output = context.createGain();
+  output.connect(context.destination);
+  for (const click of plan.clicks) {
+    if (click.offset < 0 || config.click) {
+      playClick(output, downbeat + click.offset, click.accent ? "accent" : "beat");
+    }
+  }
+  pass = {
+    speed,
+    plan,
+    downbeat,
+    expected,
+    session: new TempoSession(
+      plan.steps.map((step, i) => ({
+        pitches: steps.value[step.index].pitches,
+        legato: steps.value[step.index].legato,
+        time: expected[i],
+      })),
+      judging.options,
+      { tolerance: judging.tolerance },
+    ),
+    output,
+    latency,
+    tolerance: judging.tolerance,
+  };
+  batch(() => {
+    outcomes.value = plan.steps.map(() => null);
+    passNumber.value = finishedPasses.length + 1;
+    passSpeed.value = speed;
+    passBpm.value = Math.round(plan.bpm);
+    currentStep.value = 0;
+    phase.value = "countIn";
+  });
+}
+
+const toMilliseconds = (seconds: number | null) => (seconds === null ? null : Math.round(seconds * 1000));
+
+function recordPass(done: Pass): PassRecord {
+  const results = done.session.results;
+  const summary = summarize(results);
+  const perBar = new Map<number, [hits: number, steps: number]>();
+  done.plan.steps.forEach((step, i) => {
+    const bar = steps.value[step.index].bar + 1;
+    const entry = perBar.get(bar) ?? [0, 0];
+    entry[0] += results[i]?.hit ? 1 : 0;
+    entry[1]++;
+    perBar.set(bar, entry);
+  });
+  return {
+    speed: done.speed,
+    bpm: Math.round(done.plan.bpm),
+    steps: summary.steps,
+    hits: summary.hits,
+    meanError: toMilliseconds(summary.meanError),
+    bias: toMilliseconds(summary.bias),
+    bars: [...perBar].map(([bar, [hits, count]]) => [bar, hits, count]),
+    errors: results.flatMap((result) =>
+      result?.hit && result.error !== null ? [Math.round(result.error * 1000)] : [],
+    ),
+  };
+}
+
+function finishPass(done: Pass): void {
+  if (capture === null || config === null) {
+    return;
+  }
+  const record = recordPass(done);
+  finishedPasses.push(done);
+  passes.value = [...passes.value, record];
+  if (!config.loop) {
+    finishSession();
+    return;
+  }
+  const speed = config.autoSpeed
+    ? nextSpeed(done.speed, summarize(done.session.results), DEFAULT_SPEED_RULE)
+    : done.speed;
+  // The next count-in begins on a beat of this pass's grid, so that the
+  // pulse carries over, and far enough ahead to be scheduled.
+  const context = capture.context;
+  const countInBeats = done.plan.clicks.filter((click) => click.offset < 0).length;
+  const beat = done.plan.countIn / Math.max(1, countInBeats);
+  const end = done.downbeat + done.plan.duration;
+  const start = end + Math.max(0, Math.ceil((context.currentTime + 0.15 - end) / beat)) * beat;
+  nextPassTimer = window.setTimeout(
+    () => {
+      if (running && pass === done) {
+        beginPass(speed, start);
+      }
+    },
+    Math.max(0, (start - context.currentTime - 0.1) * 1000),
+  );
+}
+
+/** Ends tempo mode's clicks and judging. */
+function stopRun(): void {
+  window.clearTimeout(nextPassTimer);
+  pass?.output.disconnect();
+}
+
+/** Writes the session into the history, if there is anything to remember. */
+function remember(): void {
+  const opened = piece.value;
+  const seconds = (Date.now() - sessionStartedAt) / 1000;
+  const done = waitSession?.results.length ?? 0;
+  if (opened === null || (passes.value.length === 0 && done === 0 && seconds < 15)) {
+    return;
+  }
+  history.value = [
+    ...history.value,
+    {
+      source: opened.id,
+      name: opened.name,
+      mode: mode.value,
+      startedAt: sessionStartedAt,
+      seconds: Math.round(seconds),
+      passes: passes.value,
+      steps: rangeSteps.value.length,
+      done,
+      retried: retried.value,
+    },
+  ];
+  saveHistory(history.value);
+}
+
+function finishSession(): void {
+  stopRun();
+  running = false;
+  remember();
+  batch(() => {
+    phase.value = "finished";
+    currentStep.value = -1;
+    countIn.value = null;
+  });
+}
+
+/** Stops the session where it is. What was played is kept. */
+export function stopPractice(): void {
+  if (phase.value !== "countIn" && phase.value !== "playing") {
+    return;
+  }
+  stopRun();
+  running = false;
+  remember();
+  batch(() => {
+    phase.value = "stopped";
+    currentStep.value = -1;
+    countIn.value = null;
+  });
+}
+
+/** Stops and clears the session, as when another piece is opened. */
+export function endPractice(): void {
+  stopPractice();
+  waitSession = null;
+  pass = null;
+  finishedPasses = [];
+  take = null;
+  batch(() => {
+    phase.value = "idle";
+    rangeSteps.value = [];
+    outcomes.value = [];
+    passes.value = [];
+    passNumber.value = 0;
+    currentStep.value = -1;
+    canExport.value = false;
+  });
+}
+
+function setOutcome(index: number, outcome: Outcome): void {
+  const next = [...outcomes.value];
+  next[index] = outcome;
+  outcomes.value = next;
+}
+
+function onBlock(block: Float32Array, time: number): void {
+  if (analyzer === null) {
+    return;
+  }
+  const frame = analyzer.push(block);
+  lastFrame = frame;
+  clockOffset = time + block.length / analyzer.sampleRate - frame.time;
+  if (calibrating !== null && frame.onset && frame.rmsDb >= judging.options.gateDb) {
+    calibrating.attacks.push(frame.time + clockOffset);
+  }
+  for (const sample of block) {
+    if (sample >= CLIP_LEVEL || sample <= -CLIP_LEVEL) {
+      lastClipAt = performance.now();
+      break;
+    }
+  }
+  tuner.push(frame);
+  if (take !== null && running) {
+    take.start ??= frame.time - block.length / take.sampleRate;
+    if (frame.time - take.start > MAX_TAKE_SECONDS) {
+      take.truncated = true;
+    } else {
+      take.blocks.push(block);
+      if (frame.onset) {
+        take.onsets.push(frame.time - take.start);
+      }
+    }
+  }
+  smoothedDb = smoothedDb === null ? frame.rmsDb : 0.95 * smoothedDb + 0.05 * frame.rmsDb;
+  // Skip the first half second, while the smoothing settles.
+  if (++framesHeard > 50) {
+    set(noiseFloorDb, Math.round(Math.min(noiseFloorDb.value ?? Infinity, smoothedDb)));
+  }
+  if (!running) {
+    return;
+  }
+  if (waitSession !== null && !waitSession.done) {
+    const result = waitSession.push(frame);
+    if (result !== null) {
+      batch(() => {
+        setOutcome(result.index, { kind: "hit", text: "通過", error: null, via: result.via });
+        if (result.onsets > 1) {
+          retried.value++;
+        }
+        currentStep.value = waitSession?.currentIndex ?? -1;
+      });
+      if (waitSession.done) {
+        finishSession();
+      }
+    }
+  }
+  const going = pass;
+  if (going !== null && !going.session.done) {
+    for (const result of going.session.push(frame)) {
+      setOutcome(result.index, describeTimed(result));
+    }
+    if (going.session.done) {
+      finishPass(going);
+    }
+  }
+}
+
+// --- Latency -----------------------------------------------------------------
+
+/** A measurement of latency in progress. */
+let calibrating: { clicks: number[]; attacks: number[] } | null = null;
+
+export const calibrationRunning = signal(false);
+/** What the latest measurement of latency came to, for the player. */
+export const calibrationText = signal("");
+
+/**
+ * Measures the latency with eight clicks. Through speakers the microphone
+ * hears the clicks themselves; with headphones the player plucks along.
+ */
+export async function calibrate(): Promise<void> {
+  if (calibrating !== null || phase.value === "countIn" || phase.value === "playing") {
+    return;
+  }
+  if (!(await listen()) || capture === null || !(await clockReady())) {
+    return;
+  }
+  const context = capture.context;
+  const first = context.currentTime + 1;
+  const clicks = Array.from({ length: 8 }, (_, i) => first + i * 0.6);
+  const measuring = { clicks, attacks: [] as number[] };
+  calibrating = measuring;
+  judging = currentJudging();
+  for (const time of clicks) {
+    playClick(context.destination, time, "cue");
+  }
+  batch(() => {
+    calibrationRunning.value = true;
+    calibrationText.value = "校正中…";
+  });
+  await new Promise((done) => setTimeout(done, (1 + 8 * 0.6 + 0.3) * 1000));
+  calibrationRunning.value = false;
+  if (calibrating !== measuring) {
+    calibrationText.value = "";
+    return;
+  }
+  calibrating = null;
+  const measured = measureLatency(clicks, measuring.attacks);
+  if (measured === null) {
+    calibrationText.value = "聽到的次數不夠。用喇叭請調大音量；用耳機請跟著每一聲撥弦。";
+    return;
+  }
+  const latency = Math.round(measured.latency * 1000);
+  updateSettings({ latencyMs: latency });
+  const spread = Math.round(measured.spread * 1000);
+  calibrationText.value =
+    `量到 ${latency} 毫秒（8 聲中聽到 ${measured.heard} 聲，上下差 ${spread} 毫秒` +
+    `${measured.spread <= 0.03 ? "" : "，每次差很多，建議再量一次"}）`;
+}
+
+// --- Metronome ---------------------------------------------------------------
+
+/** The metronome of the tools, with an audio context of its own. */
+let metronome: Metronome | null = null;
+
+export const metronomeRunning = signal(false);
+/** The beat that is sounding, counted from zero, and whether it just began. */
+export const metronomeBeat = signal(-1);
+export const metronomeTick = signal(false);
+
+export function startMetronome(bpm: number, beatsPerBar: number): void {
+  metronome ??= new Metronome(new AudioContext({ latencyHint: "interactive" }));
+  metronome.start(bpm, beatsPerBar);
+  metronomeRunning.value = true;
+}
+
+export function stopMetronome(): void {
+  metronome?.stop();
+  batch(() => {
+    metronomeRunning.value = false;
+    metronomeBeat.value = -1;
+    metronomeTick.value = false;
+  });
+}
+
+// --- Keeping the screen up to date -------------------------------------------
+
+/** Shows where a running pass is: the count-in, or the step that is due. */
+function followPass(going: Pass): void {
+  if (capture === null || going.session.done) {
+    return;
+  }
+  const context = capture.context;
+  // What is heard now was scheduled this long ago.
+  const position = context.currentTime - (context.outputLatency || 0) - going.downbeat;
+  if (position < 0) {
+    const left = going.plan.clicks.filter((click) => click.offset < 0 && click.offset > position).length;
+    batch(() => {
+      set(phase, "countIn");
+      set(countIn, left + 1);
+      set(currentStep, 0);
+    });
+    return;
+  }
+  let due = 0;
+  while (due + 1 < going.plan.steps.length && going.plan.steps[due + 1].offset <= position + 0.03) {
+    due++;
+  }
+  batch(() => {
+    set(phase, "playing");
+    set(countIn, null);
+    set(currentStep, due);
+  });
+}
+
+function tick(): void {
+  requestAnimationFrame(tick);
+  if (metronome !== null && metronomeRunning.value) {
+    set(metronomeBeat, metronome.beatNow());
+    set(metronomeTick, metronome.sinceBeat() < 0.1);
+  }
+  const frame = lastFrame;
+  if (frame === null) {
+    return;
+  }
+  set(levelDb, Math.round(frame.rmsDb));
+  set(clipped, performance.now() - lastClipAt < 2000);
+  const reading = tuner.read(frame.time);
+  const shown = tuning.value;
+  const cents = reading === null ? 0 : Math.round(reading.cents);
+  if (reading === null ? shown !== null : shown?.string !== reading.string || shown.cents !== cents) {
+    tuning.value = reading === null ? null : { string: reading.string, cents };
+  }
+  const pitch = frame.pitch;
+  set(
+    heardNote,
+    pitch !== null && pitch.clarity >= judging.options.minClarity ? midiToName(Math.round(pitch.midi)) : "",
+  );
+  if (running && waitSession !== null) {
+    set(attempts, waitSession.currentOnsets);
+  }
+  if (running && pass !== null) {
+    followPass(pass);
+  }
+}
+
+if (typeof requestAnimationFrame === "function") {
+  requestAnimationFrame(tick);
+}
+
+// --- Exporting a sample ------------------------------------------------------
+
+const round = (value: number, digits: number) => Number(value.toFixed(digits));
+
+/**
+ * Describes the session. Times ending in `Seconds` that are not durations
+ * count from the start of the recording, so that they can be laid over the
+ * exported audio.
+ */
+function buildReport(recorded: Take, note: string) {
+  const start = recorded.start ?? 0;
+  const samples = recorded.blocks.reduce((sum, block) => sum + block.length, 0);
+  const describe = (list: Step[]) =>
+    list.map((step, index) => ({ index, label: step.label, pitches: step.pitches, legato: step.legato }));
+  const common = {
+    source: piece.value?.id ?? "",
+    exerciseName: piece.value?.name ?? "",
+    note,
+    startedAt: recorded.startedAt.toISOString(),
+    device: recorded.device,
+    sampleRate: recorded.sampleRate,
+    recordedSeconds: round(samples / recorded.sampleRate, 3),
+    truncated: recorded.truncated,
+    noiseFloorDb: noiseFloorDb.value,
+    strictness: settings.value.strictness,
+    options: judging.options,
+    onsetsSeconds: recorded.onsets.map((time) => round(time, 3)),
+    steps: describe(rangeSteps.value),
+  };
+  if (mode.value === "tempo") {
+    const all = pass !== null && !finishedPasses.includes(pass) ? [...finishedPasses, pass] : finishedPasses;
+    return {
+      ...common,
+      mode: "tempo",
+      bars: config === null ? null : { from: config.from + 1, to: config.to + 1 },
+      scoreTempo: scoreTempo(),
+      passes: all.map((one) => ({
+        speedPercent: one.speed,
+        bpm: round(one.plan.bpm, 2),
+        latencySeconds: round(one.latency, 3),
+        toleranceSeconds: one.tolerance,
+        finished: one.session.done,
+        // When each attack was expected to be detected; compare with
+        // `onsetsSeconds`.
+        expectedSeconds: one.expected.map((time) => round(time - start, 3)),
+        results: one.session.results.map((r) =>
+          r === null
+            ? null
+            : {
+                index: r.index,
+                hit: r.hit,
+                errorSeconds: r.error === null ? null : round(r.error, 3),
+                heard: r.heard,
+                via: r.via,
+                decidedAtSeconds: round(r.decidedAt - start, 3),
+              },
+        ),
+      })),
+    };
+  }
+  return {
+    ...common,
+    mode: "wait",
+    results: (waitSession?.results ?? []).map((r) => ({
+      index: r.index,
+      label: rangeSteps.value[r.index].label,
+      pitches: rangeSteps.value[r.index].pitches,
+      acceptedAtSeconds: round(r.acceptedAt - start, 3),
+      waitedSeconds: round(r.waited, 3),
+      latencySeconds: r.latency === null ? null : round(r.latency, 3),
+      onsets: r.onsets,
+      via: r.via,
+      levelDb: round(r.levelDb, 1),
+    })),
+  };
+}
+
+function download(blob: Blob, name: string): void {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
+/**
+ * Downloads the session's audio and its description under one name, made of
+ * the piece and the time the session started. For reporting misjudgements.
+ */
+export function exportSample(note: string): void {
+  if (take === null) {
+    return;
+  }
+  const source = (piece.value?.kind === "exercise" ? piece.value.id : (piece.value?.name ?? "score"))
+    .replace(/[^\p{L}\p{N}_-]+/gu, "-");
+  const t = take.startedAt;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const name =
+    `${source || "score"}_${t.getFullYear()}${pad(t.getMonth() + 1)}${pad(t.getDate())}` +
+    `-${pad(t.getHours())}${pad(t.getMinutes())}${pad(t.getSeconds())}`;
+  const report = { ...buildReport(take, note.trim()), audioFile: `${name}.wav` };
+  download(encodeWav(take.blocks, take.sampleRate), `${name}.wav`);
+  download(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }), `${name}.json`);
+}
