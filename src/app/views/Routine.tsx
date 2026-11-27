@@ -1,0 +1,581 @@
+import { useSignal } from "@preact/signals";
+import { CHORDS } from "../../chords";
+import { history } from "../engine";
+import { say, t } from "../i18n";
+import { EXERCISE_PIECES, nameOf } from "../library";
+import {
+  completeUrl,
+  MAX_ITEMS,
+  MAX_MINUTES,
+  MAX_REFERENCES,
+  newItem,
+  readReference,
+  type Reference,
+  type Routine as RoutineData,
+  type RoutineItem,
+} from "../routine";
+import { changeRoutine, files, hrefTo, planFrom, removeRoutine, route, routines } from "../store";
+import { itemsFromPlan, planFromRoutine, planToday } from "../today";
+import { itemName, pieceKnown, ReferenceLink } from "./items";
+
+/** How long changes can be counted for, in seconds. */
+const DURATIONS = [30, 60, 120];
+
+/** The tempo a metronome is first set to, in beats a minute. */
+const FIRST_BPM = 80;
+
+function clamp(value: string, least: number, most: number, otherwise: number): number {
+  const number = Math.round(Number(value));
+  return Number.isFinite(number) && value.trim() !== "" ? Math.max(least, Math.min(most, number)) : otherwise;
+}
+
+/**
+ * References, of an item or of a routine: those it has, and a line to add
+ * one more.
+ */
+function LinksField({
+  id,
+  legend,
+  references,
+  onChange,
+}: {
+  id: string;
+  legend: string;
+  references: Reference[];
+  onChange: (next: Reference[]) => void;
+}) {
+  const label = useSignal("");
+  const address = useSignal("");
+  const place = useSignal("");
+  const refused = useSignal(false);
+  const empty = label.value.trim() === "" && address.value.trim() === "";
+  const add = () => {
+    const reference = readReference({
+      label: label.value,
+      url: completeUrl(address.value),
+      at: place.value,
+    });
+    refused.value = reference === null;
+    if (reference === null) {
+      return;
+    }
+    onChange([...references, reference]);
+    label.value = "";
+    address.value = "";
+    place.value = "";
+  };
+  const onEnter = (event: KeyboardEvent) => {
+    if (event.key === "Enter" && !empty) {
+      event.preventDefault();
+      add();
+    }
+  };
+  return (
+    <fieldset class="stack" style={{ gap: "10px" }}>
+      <legend class="small muted">{legend}</legend>
+      {references.length > 0 && (
+        <ul class="plain stack" style={{ gap: "8px" }}>
+          {references.map((reference, i) => (
+            <li key={i} class="row" style={{ gap: "8px" }}>
+              <ReferenceLink reference={reference} />
+              <span class="small muted grow" style={{ overflowWrap: "anywhere" }}>
+                {reference.url ?? ""}
+              </span>
+              <button
+                type="button"
+                class="button"
+                aria-label={t("routine.removeLink", { name: reference.label === "" ? (reference.url ?? "") : reference.label })}
+                onClick={() => onChange(references.filter((_, at) => at !== i))}
+              >
+                {t("library.remove")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {references.length < MAX_REFERENCES ? (
+        <div class="row" style={{ gap: "8px", alignItems: "flex-end" }}>
+          <label class="field vertical" style={{ flex: "1 1 160px" }}>
+            {t("routine.linkLabel")}
+            <input
+              id={`${id}-link-label`}
+              type="text"
+              maxLength={120}
+              value={label.value}
+              onInput={(event) => {
+                label.value = event.currentTarget.value;
+                refused.value = false;
+              }}
+              onKeyDown={onEnter}
+            />
+          </label>
+          <label class="field vertical" style={{ flex: "2 1 220px" }}>
+            {t("routine.linkUrl")}
+            <input
+              id={`${id}-link-url`}
+              type="url"
+              inputMode="url"
+              placeholder="https://"
+              aria-invalid={refused.value}
+              value={address.value}
+              onInput={(event) => {
+                address.value = event.currentTarget.value;
+                refused.value = false;
+              }}
+              onKeyDown={onEnter}
+            />
+          </label>
+          <label class="field vertical" style={{ flex: "0 1 110px" }}>
+            {t("routine.linkAt")}
+            <input
+              id={`${id}-link-at`}
+              type="text"
+              maxLength={40}
+              placeholder="1:20"
+              style={{ width: "100%" }}
+              value={place.value}
+              onInput={(event) => {
+                place.value = event.currentTarget.value;
+              }}
+              onKeyDown={onEnter}
+            />
+          </label>
+          <button type="button" id={`${id}-link-add`} class="button" disabled={empty} onClick={add}>
+            {t("routine.addLink")}
+          </button>
+        </div>
+      ) : (
+        <p class="small muted">{t("routine.linksFull", { count: MAX_REFERENCES })}</p>
+      )}
+      {refused.value && (
+        <div class="message" role="alert">
+          {t("routine.badUrl")}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+/** Everything about one item that can be set. */
+function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: RoutineItem) => void }) {
+  const id = `item-${item.id}`;
+  return (
+    <div class="stack item-form" id={id}>
+      <div class="row" style={{ alignItems: "flex-end" }}>
+        <label class="field vertical grow">
+          {t("routine.itemTitle")}
+          <input
+            id={`${id}-title`}
+            type="text"
+            maxLength={120}
+            value={item.title}
+            placeholder={itemName({ ...item, title: "" })}
+            onChange={(event) => onChange({ ...item, title: event.currentTarget.value.trim() })}
+          />
+        </label>
+        <label class="field vertical">
+          {t("routine.minutes")}
+          <input
+            id={`${id}-minutes`}
+            type="number"
+            min="1"
+            max={MAX_MINUTES}
+            value={item.minutes}
+            onChange={(event) =>
+              onChange({ ...item, minutes: clamp(event.currentTarget.value, 1, MAX_MINUTES, item.minutes) })
+            }
+          />
+        </label>
+      </div>
+
+      {item.kind === "piece" && (
+        <div class="row" style={{ alignItems: "flex-end" }}>
+          <label class="field vertical grow">
+            {t("routine.piece")}
+            <select
+              id={`${id}-piece`}
+              value={item.piece}
+              onChange={(event) => onChange({ ...item, piece: event.currentTarget.value })}
+            >
+              {!pieceKnown(item.piece) && <option value={item.piece}>{t("routine.missingPiece")}</option>}
+              <optgroup label={t("library.basics")}>
+                {EXERCISE_PIECES.map((piece) => (
+                  <option key={piece.id} value={piece.id}>
+                    {nameOf(piece.id, piece.name)}
+                  </option>
+                ))}
+              </optgroup>
+              {files.value.length > 0 && (
+                <optgroup label={t("library.mine")}>
+                  {files.value.map((piece) => (
+                    <option key={piece.id} value={piece.id}>
+                      {piece.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </label>
+          <div class="segmented" role="group" aria-label={t("practice.mode")}>
+            <button type="button" aria-pressed={item.mode === "wait"} onClick={() => onChange({ ...item, mode: "wait" })}>
+              {t("practice.waitMode")}
+            </button>
+            <button
+              type="button"
+              id={`${id}-tempo`}
+              aria-pressed={item.mode === "tempo"}
+              onClick={() => onChange({ ...item, mode: "tempo" })}
+            >
+              {t("practice.tempoMode")}
+            </button>
+          </div>
+          {item.mode === "tempo" && (
+            <>
+              <label class="field">
+                {t("routine.startSpeed")}
+                <input
+                  id={`${id}-speed`}
+                  type="number"
+                  min="20"
+                  max="200"
+                  step="5"
+                  value={item.speed}
+                  onChange={(event) => onChange({ ...item, speed: clamp(event.currentTarget.value, 20, 200, item.speed) })}
+                />
+              </label>
+              <button type="button" class="button" aria-pressed={item.loop} onClick={() => onChange({ ...item, loop: !item.loop })}>
+                {t("routine.loop")}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {item.kind === "changes" && (
+        <div class="row" style={{ alignItems: "flex-end" }}>
+          {([0, 1] as const).map((place) => (
+            <label key={place} class="field vertical">
+              {t(place === 0 ? "changes.first" : "changes.second")}
+              <select
+                id={`${id}-chord-${place}`}
+                value={item.chords[place]}
+                onChange={(event) => {
+                  const chosen = event.currentTarget.value;
+                  onChange({ ...item, chords: place === 0 ? [chosen, item.chords[1]] : [item.chords[0], chosen] });
+                }}
+              >
+                {CHORDS.map((chord) => (
+                  <option key={chord.name} value={chord.name} disabled={chord.name === item.chords[1 - place]}>
+                    {chord.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <div class="stack" style={{ gap: "6px" }}>
+            <span class="small muted">{t("changes.duration")}</span>
+            <div class="segmented" role="group" aria-label={t("changes.duration")}>
+              {DURATIONS.map((seconds) => (
+                <button key={seconds} type="button" aria-pressed={item.seconds === seconds} onClick={() => onChange({ ...item, seconds })}>
+                  {t("changes.seconds", { seconds })}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div class="stack" style={{ gap: "6px" }}>
+            <span class="small muted">{t("changes.judging")}</span>
+            <div class="segmented" role="group" aria-label={t("changes.judging")}>
+              <button type="button" aria-pressed={!item.strict} onClick={() => onChange({ ...item, strict: false })}>
+                {t("common.loose")}
+              </button>
+              <button type="button" aria-pressed={item.strict} onClick={() => onChange({ ...item, strict: true })}>
+                {t("common.strict")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {item.kind === "timed" && (
+        <div class="row">
+          <button
+            type="button"
+            id={`${id}-metronome`}
+            class="button"
+            aria-pressed={item.bpm !== null}
+            onClick={() => onChange({ ...item, bpm: item.bpm === null ? FIRST_BPM : null })}
+          >
+            {t("routine.metronome")}
+          </button>
+          {item.bpm !== null && (
+            <label class="field">
+              {t("setup.bpm")}
+              <input
+                id={`${id}-bpm`}
+                type="number"
+                min="30"
+                max="300"
+                value={item.bpm}
+                onChange={(event) => onChange({ ...item, bpm: clamp(event.currentTarget.value, 30, 300, item.bpm ?? FIRST_BPM) })}
+              />
+            </label>
+          )}
+          <span class="small muted grow">{t("routine.timedNote")}</span>
+        </div>
+      )}
+
+      <label class="field vertical">
+        {t("routine.note")}
+        <textarea
+          id={`${id}-note`}
+          rows={2}
+          maxLength={2000}
+          value={item.note}
+          onChange={(event) => onChange({ ...item, note: event.currentTarget.value.trim() })}
+        />
+      </label>
+
+      <LinksField
+        id={id}
+        legend={t("routine.links")}
+        references={item.references}
+        onChange={(references) => onChange({ ...item, references })}
+      />
+    </div>
+  );
+}
+
+function Arrow({ up }: { up: boolean }) {
+  return (
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d={up ? "M12 19V5M6 11l6-6 6 6" : "M12 5v14M6 13l6 6 6-6"} />
+    </svg>
+  );
+}
+
+function Editor({ routine }: { routine: RoutineData }) {
+  /** The item whose form is open, by its id. */
+  const open = useSignal<string | null>(null);
+  const confirming = useSignal(false);
+  const active = routines.value.active === routine.id;
+  const items = routine.items;
+  const full = items.length >= MAX_ITEMS;
+  // What each item is for is put the way the plan for a day puts it.
+  const details = planFromRoutine(routine, [], 0).map((entry) => entry.detail);
+  const setItems = (next: RoutineItem[]) => changeRoutine(routine.id, { items: next });
+  const add = (kind: RoutineItem["kind"]) => {
+    const item = newItem(kind, EXERCISE_PIECES[0].id);
+    setItems([...items, item]);
+    open.value = item.id;
+  };
+  const move = (from: number, to: number) => {
+    const next = [...items];
+    next.splice(to, 0, ...next.splice(from, 1));
+    setItems(next);
+  };
+
+  return (
+    <div class="column">
+      <header class="row">
+        <div class="grow">
+          <div class="small muted">
+            <a class="muted" href={hrefTo("today")}>
+              {t("nav.today")}
+            </a>{" "}
+            / {t("routine.title")}
+          </div>
+          <h1>{routine.name === "" ? t("routine.unnamed") : routine.name}</h1>
+        </div>
+        <a class="button primary" id="routine-done" href={hrefTo("today")}>
+          {t("routine.done")}
+        </a>
+      </header>
+
+      <section class="card stack" aria-label={t("routine.title")}>
+        <label class="field vertical">
+          {t("routine.name")}
+          <input
+            id="routine-name"
+            type="text"
+            maxLength={120}
+            value={routine.name}
+            placeholder={t("routine.unnamed")}
+            onChange={(event) => changeRoutine(routine.id, { name: event.currentTarget.value.trim() })}
+          />
+        </label>
+        <div class="row">
+          <button
+            type="button"
+            id="routine-active"
+            class="button"
+            aria-pressed={active}
+            onClick={() => planFrom(active ? null : routine.id)}
+          >
+            {t("routine.planFromThis")}
+          </button>
+          <span class="small muted grow" style={{ flexBasis: "160px" }}>
+            {t(active ? "routine.activeNote" : "routine.inactiveNote")}
+          </span>
+          {confirming.value ? (
+            <>
+              <button
+                type="button"
+                id="routine-remove-yes"
+                class="button"
+                onClick={() => {
+                  removeRoutine(routine.id);
+                  location.hash = hrefTo("today");
+                }}
+              >
+                {t("routine.removeYes")}
+              </button>
+              <button
+                type="button"
+                class="button"
+                onClick={() => {
+                  confirming.value = false;
+                }}
+              >
+                {t("routine.removeNo")}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              id="routine-remove"
+              class="button"
+              onClick={() => {
+                confirming.value = true;
+              }}
+            >
+              {t("routine.remove")}
+            </button>
+          )}
+        </div>
+        <LinksField
+          id="routine"
+          legend={t("routine.lessons")}
+          references={routine.references}
+          onChange={(references) => changeRoutine(routine.id, { references })}
+        />
+      </section>
+
+      <section class="stack" aria-labelledby="items-title">
+        <div class="row spread">
+          <h2 id="items-title">{t("routine.items")}</h2>
+          <span class="small muted" id="routine-summary">
+            {t("routine.summary", {
+              count: items.length,
+              minutes: items.reduce((sum, item) => sum + item.minutes, 0),
+            })}
+          </span>
+        </div>
+        {items.length === 0 && <p class="muted">{t("routine.empty")}</p>}
+        <ol class="plain stack">
+          {items.map((item, i) => {
+            const name = itemName(item);
+            const isOpen = open.value === item.id;
+            return (
+              <li key={item.id} class="card stack">
+                <div class="row">
+                  <div class="badge" aria-hidden="true">
+                    {i + 1}
+                  </div>
+                  <div class="grow" style={{ flexBasis: "160px" }}>
+                    <div style={{ fontSize: "16px", fontWeight: 500 }}>{name}</div>
+                    <div class="small muted">
+                      {say(details[i])} · {t("today.minutes", { minutes: item.minutes })}
+                    </div>
+                  </div>
+                  <button type="button" class="button square" aria-label={t("routine.moveUp", { name })} disabled={i === 0} onClick={() => move(i, i - 1)}>
+                    <Arrow up />
+                  </button>
+                  <button
+                    type="button"
+                    class="button square"
+                    aria-label={t("routine.moveDown", { name })}
+                    disabled={i === items.length - 1}
+                    onClick={() => move(i, i + 1)}
+                  >
+                    <Arrow up={false} />
+                  </button>
+                  <button
+                    type="button"
+                    class="button"
+                    aria-expanded={isOpen}
+                    aria-controls={`item-${item.id}`}
+                    aria-label={t("routine.editItem", { name })}
+                    onClick={() => {
+                      open.value = isOpen ? null : item.id;
+                    }}
+                  >
+                    {t(isOpen ? "routine.close" : "routine.edit")}
+                  </button>
+                  <button
+                    type="button"
+                    class="button"
+                    aria-label={t("library.removeItem", { name })}
+                    onClick={() => setItems(items.filter((one) => one.id !== item.id))}
+                  >
+                    {t("library.remove")}
+                  </button>
+                </div>
+                {isOpen && (
+                  <ItemForm item={item} onChange={(next) => setItems(items.map((one) => (one.id === item.id ? next : one)))} />
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+
+      <section class="card stack" aria-labelledby="add-title">
+        <h2 id="add-title">{t("routine.add")}</h2>
+        <div class="row">
+          <button type="button" id="add-piece" class="button" disabled={full} onClick={() => add("piece")}>
+            {t("routine.addPiece")}
+          </button>
+          <button type="button" id="add-changes" class="button" disabled={full} onClick={() => add("changes")}>
+            {t("routine.addChanges")}
+          </button>
+          <button type="button" id="add-timed" class="button" disabled={full} onClick={() => add("timed")}>
+            {t("routine.addTimed")}
+          </button>
+          {items.length === 0 && (
+            <button
+              type="button"
+              id="copy-plan"
+              class="button"
+              onClick={() => setItems(itemsFromPlan(planToday(history.value, Date.now())))}
+            >
+              {t("routine.copyPlan")}
+            </button>
+          )}
+        </div>
+        <p class="small muted">{full ? t("routine.full", { count: MAX_ITEMS }) : t("routine.addNote")}</p>
+      </section>
+    </div>
+  );
+}
+
+/** Where a routine is put together: what to practise, in what order, for how long. */
+export function Routine() {
+  const routine = routines.value.routines.find((one) => one.id === route.value.arg);
+  if (routine === undefined) {
+    return (
+      <div class="column">
+        <h1>{t("routine.title")}</h1>
+        <div class="message" role="alert">
+          {t("routine.notFound")}
+        </div>
+        <div>
+          <a class="button" href={hrefTo("today")}>
+            {t("timer.back")}
+          </a>
+        </div>
+      </div>
+    );
+  }
+  // Keyed by the routine, so that what is open does not carry over to another.
+  return <Editor key={routine.id} routine={routine} />;
+}

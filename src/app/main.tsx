@@ -6,7 +6,9 @@ import { hrefTo, route, startStore, type View } from "./store";
 import { Changes } from "./views/Changes";
 import { Library } from "./views/Library";
 import { Practice } from "./views/Practice";
+import { Routine } from "./views/Routine";
 import { Setup } from "./views/Setup";
+import { Timer } from "./views/Timer";
 import { Today } from "./views/Today";
 // Numerals and Latin text; other scripts fall back to the fonts of the
 // system, so that the app asks nothing of the network.
@@ -15,7 +17,7 @@ import "@fontsource/space-grotesk/700.css";
 import "./app.css";
 
 /** The screens that the rail leads to. */
-type Destination = Exclude<View, "changes">;
+type Destination = Exclude<View, "changes" | "routine" | "timer">;
 
 const DESTINATIONS: readonly Destination[] = ["today", "library", "practice", "setup"];
 
@@ -44,8 +46,10 @@ const ICONS: Record<Destination, preact.JSX.Element> = {
 };
 
 function Rail() {
-  // Counting chord changes is reached from the library.
-  const current = route.value.view === "changes" ? "library" : route.value.view;
+  // Counting chord changes is reached from the library; a routine and the
+  // timer of one of its items, from the plan for today.
+  const shown = route.value.view;
+  const current = shown === "changes" ? "library" : shown === "routine" || shown === "timer" ? "today" : shown;
   return (
     <nav class="rail" aria-label={t("nav.label")}>
       <div class="brand">Guitauri</div>
@@ -75,6 +79,8 @@ function App() {
         {view === "library" && <Library />}
         {view === "practice" && <Practice />}
         {view === "changes" && <Changes />}
+        {view === "routine" && <Routine />}
+        {view === "timer" && <Timer />}
         {view === "setup" && <Setup />}
       </main>
     </div>

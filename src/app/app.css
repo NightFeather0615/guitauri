@@ -50,9 +50,21 @@ a:hover {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  padding: 0;
 }
 
 button {
@@ -292,7 +304,8 @@ p {
 }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--line);
@@ -300,6 +313,15 @@ p {
   background: var(--surface);
   color: var(--ink);
   font-size: 15px;
+}
+
+.field textarea {
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.field [aria-invalid="true"] {
+  border-color: var(--miss);
 }
 
 .field input[type="number"] {
@@ -635,7 +657,7 @@ p {
 
 /* --- Today and library ---------------------------------------------------- */
 
-.plan li {
+.plan > li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -977,6 +999,60 @@ td:last-child {
 
 .runs .bar.latest {
   background: var(--ink);
+}
+
+/* --- Routines and the timer ----------------------------------------------- */
+
+.refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* What the player wrote, with the line breaks it was written with. */
+.note {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.item-form {
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+.timer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 32px 20px;
+  text-align: center;
+}
+
+.timer .big {
+  font-family: var(--numeral);
+  font-variant-numeric: tabular-nums;
+  font-size: 96px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.timer .meter {
+  width: 100%;
+  max-width: 420px;
 }
 
 @media (max-width: 640px) {

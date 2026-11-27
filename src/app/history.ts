@@ -18,7 +18,8 @@ export interface PassRecord {
 interface RecordBase {
   /**
    * Identifies what was practised: an exercise id, the id of an imported
-   * score, or {@link changesSource} for a pair of chords.
+   * score, {@link changesSource} for a pair of chords, or the item of a
+   * routine for practice that was only timed.
    */
   source: string;
   /** What it was called then. Built-in exercises are named by their id. */
@@ -55,9 +56,22 @@ export interface ChangesRecord extends RecordBase {
   strict: boolean;
 }
 
-export type PracticeRecord = SessionRecord | ChangesRecord;
+/**
+ * Time spent on practice that the app did not judge, such as strumming
+ * along with a song: all that is remembered is that it was done.
+ */
+export interface TimedRecord extends RecordBase {
+  mode: "timed";
+  /** How long it was set to last, in seconds. */
+  planned: number;
+  /** Whether the time was seen through to the end. */
+  finished: boolean;
+}
 
-const isSession = (record: PracticeRecord): record is SessionRecord => record.mode !== "changes";
+export type PracticeRecord = SessionRecord | ChangesRecord | TimedRecord;
+
+const isSession = (record: PracticeRecord): record is SessionRecord =>
+  record.mode === "wait" || record.mode === "tempo";
 
 const isChanges = (record: PracticeRecord): record is ChangesRecord => record.mode === "changes";
 

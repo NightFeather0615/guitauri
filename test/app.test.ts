@@ -11,14 +11,32 @@ import {
   type PassRecord,
   type SessionRecord,
   streak,
+  type TimedRecord,
   weakBars,
   weekMinutes,
 } from "../src/app/history";
 import { type Language, resolveLocale, translate } from "../src/app/i18n";
 import { en } from "../src/app/locales/en";
 import { zhTW } from "../src/app/locales/zh-TW";
+import {
+  completeUrl,
+  findItem,
+  MAX_ITEMS,
+  MAX_REFERENCES,
+  newItem,
+  readRoutines,
+  readUrl,
+  type Routine,
+  timedSource,
+} from "../src/app/routine";
 import { judgingFor } from "../src/app/settings";
-import { CHANGE_PAIRS, FLUENT_CHANGES, planToday } from "../src/app/today";
+import {
+  CHANGE_PAIRS,
+  FLUENT_CHANGES,
+  itemsFromPlan,
+  planFromRoutine,
+  planToday,
+} from "../src/app/today";
 import { findChord } from "../src/chords";
 import { DEFAULT_VERIFIER_OPTIONS } from "../src/dsp/verifier";
 
@@ -73,6 +91,17 @@ const changes = (
   planned,
   finished,
   strict: false,
+});
+
+/** Time spent on a timed item on a day. */
+const timed = (item: string, day: number, seconds: number, planned = 300): TimedRecord => ({
+  source: timedSource(item),
+  name: "Strumming",
+  mode: "timed",
+  startedAt: noon(day),
+  seconds,
+  planned,
+  finished: seconds >= planned,
 });
 
 describe("judging", () => {
@@ -250,6 +279,224 @@ describe("chord changes in the history", () => {
 
   test("runs count towards the minutes of a day like any practice", () => {
     expect(minutesOn(records, noon(27))).toBeCloseTo(8 + 33 / 60);
+  });
+});
+
+describe("routines", () => {
+  const stored = {
+    active: "week-one",
+    routines: [
+      {
+        id: "week-one",
+        name: "  Week one  ",
+        references: [
+          { label: "Lesson 3", url: "https://example.com/lessons/3", at: "" },
+          { label: "The book, chapter 2", url: null, at: "p. 42" },
+        ],
+        items: [
+          {
+            id: "scale",
+            kind: "piece",
+            title: "",
+            minutes: 6,
+            note: "",
+            references: [],
+            piece: "c-major-scale",
+            mode: "tempo",
+            speed: 70,
+            loop: true,
+          },
+          {
+            id: "a-d",
+            kind: "changes",
+            title: "First two chords",
+            minutes: 2,
+            note: "Keep the first finger down.",
+            references: [{ label: "Lesson", url: "https://example.com/lesson?part=2", at: "1:20" }],
+            chords: ["A", "D"],
+            seconds: 30,
+            strict: true,
+          },
+          { id: "strum", kind: "timed", title: "Strum along", minutes: 5, note: "", references: [], bpm: 90 },
+        ],
+      },
+    ],
+  };
+
+  test("what was stored comes back as it was, tidied", () => {
+    const read = readRoutines(stored);
+    expect(read).toEqual({
+      active: "week-one",
+      routines: [{ ...stored.routines[0], name: "Week one" }],
+    });
+    // Reading what was read changes nothing more.
+    expect(readRoutines(JSON.parse(JSON.stringify(read)))).toEqual(read);
+  });
+
+  test("only links to the web are kept", () => {
+    expect(readUrl("https://example.com/a b")).toBe("https://example.com/a%20b");
+    expect(readUrl("http://example.com")).toBe("http://example.com/");
+    for (const refused of [
+      "javascript:alert(1)",
+      "JaVaScRiPt:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "file:///C:/Windows/win.ini",
+      "blob:https://example.com/1",
+      "tauri://localhost/",
+      "/relative",
+      "example.com",
+      "",
+    ]) {
+      expect(readUrl(refused), refused).toBeNull();
+    }
+  });
+
+  test("a reference needs an address or a label, and loses an address that is refused", () => {
+    const references = [
+      { label: "Pretends to be a lesson", url: "javascript:alert(1)" },
+      { url: "https://example.com" },
+      { label: "  Page 42 of the book  ", at: "  second line  " },
+      { label: "", url: "" },
+      { at: "1:20" },
+      "https://example.com",
+    ];
+    const read = readRoutines({ routines: [{ references, items: [{ kind: "timed", references }] }] }).routines[0];
+    const kept = [
+      { label: "", url: "https://example.com/", at: "" },
+      { label: "Page 42 of the book", url: null, at: "second line" },
+    ];
+    expect(read.references).toEqual(kept);
+    expect(read.items[0].references).toEqual(kept);
+  });
+
+  test("an address typed without a scheme is taken for the web", () => {
+    expect(completeUrl(" example.com/lesson ")).toBe("https://example.com/lesson");
+    expect(completeUrl("http://example.com")).toBe("http://example.com");
+    // A scheme that was typed is left for the check to refuse.
+    expect(readUrl(completeUrl("javascript:alert(1)"))).toBeNull();
+  });
+
+  test("what is not understood is left out, and numbers are kept in range", () => {
+    const read = readRoutines({
+      active: "gone",
+      routines: [
+        "not a routine",
+        {
+          name: 7,
+          items: [
+            null,
+            { kind: "video", title: "Not a kind of practice" },
+            { kind: "piece" },
+            { kind: "changes", chords: ["A", "A"] },
+            { kind: "changes", chords: ["A", "H7"] },
+            { kind: "changes", chords: ["E", "Am"], seconds: 5, minutes: 0 },
+            { kind: "piece", piece: "legato", mode: "fast", speed: 5, minutes: 999, loop: "yes" },
+            { kind: "timed", title: "x".repeat(500), bpm: 1000, minutes: "ten" },
+            { kind: "timed", references: Array.from({ length: 20 }, (_, i) => ({ url: `https://example.com/${i}` })) },
+          ],
+        },
+      ],
+    });
+    expect(read.active).toBeNull();
+    expect(read.routines).toHaveLength(1);
+    const [changesItem, pieceItem, long, linked] = read.routines[0].items;
+    expect(read.routines[0].name).toBe("");
+    expect(read.routines[0].items).toHaveLength(4);
+    expect(changesItem).toMatchObject({ kind: "changes", chords: ["E", "Am"], seconds: 10, minutes: 1, strict: false });
+    expect(pieceItem).toMatchObject({ kind: "piece", piece: "legato", mode: "wait", speed: 20, minutes: 120, loop: false });
+    expect(long).toMatchObject({ kind: "timed", bpm: 300, minutes: 5 });
+    expect(long.title).toHaveLength(120);
+    expect(linked.references).toHaveLength(MAX_REFERENCES);
+    expect(readRoutines("nonsense")).toEqual({ routines: [], active: null });
+    expect(readRoutines(null)).toEqual({ routines: [], active: null });
+  });
+
+  test("a routine holds no more items than it may", () => {
+    const items = Array.from({ length: MAX_ITEMS + 5 }, () => ({ kind: "timed" }));
+    expect(readRoutines({ routines: [{ items }] }).routines[0].items).toHaveLength(MAX_ITEMS);
+  });
+
+  test("ids differ throughout, so that an item is found by its id alone", () => {
+    const read = readRoutines({
+      routines: [
+        { id: "same", items: [{ id: "same", kind: "timed" }, { id: "one", kind: "timed" }] },
+        { id: "same", items: [{ id: "one", kind: "timed" }, { id: "no good!", kind: "timed" }] },
+      ],
+    });
+    const ids = read.routines.flatMap((routine) => [routine.id, ...routine.items.map((item) => item.id)]);
+    expect(new Set(ids).size).toBe(6);
+    expect(ids[0]).toBe("same");
+    expect(ids[2]).toBe("one");
+    expect(findItem(read, "one")?.routine).toBe(read.routines[0]);
+    expect(findItem(read, "nowhere")).toBeNull();
+  });
+
+  const routine: Routine = readRoutines(stored).routines[0];
+
+  test("the plan of a routine is its items in their order", () => {
+    const plan = planFromRoutine(routine, [changes(["D", "A"], 27, 22)], noon(28));
+    expect(plan.map((item) => [item.source, item.mode, item.minutes, item.done])).toEqual([
+      ["c-major-scale", "tempo", 6, false],
+      [changesSource(["A", "D"]), "changes", 2, false],
+      [timedSource("strum"), "timed", 5, false],
+    ]);
+    expect(plan.map((item) => item.detail)).toEqual([
+      { key: "plan.tempoFrom", params: { speed: 70 } },
+      { key: "plan.changesBeat", params: { seconds: 30, rate: 22 } },
+      { key: "plan.timedClick", params: { bpm: 90 } },
+    ]);
+    expect(plan[1]).toMatchObject({ title: "First two chords", strict: true, seconds: 30, chords: ["A", "D"] });
+    expect(plan[1].references).toEqual(stored.routines[0].items[1].references);
+    expect(plan[2].item).toBe("strum");
+  });
+
+  test("what was practised today is ticked off, each kind in its own way", () => {
+    const records = [
+      session("c-major-scale", 28, 6, [pass(70, 16), pass(75, 15)]),
+      changes(["A", "D"], 28, 14, 30),
+      timed("strum", 28, 100),
+      timed("other", 28, 300),
+    ];
+    const plan = planFromRoutine(routine, records, noon(28));
+    expect(plan.map((item) => item.result)).toEqual([
+      { key: "plan.reached", params: { speed: 75 } },
+      { key: "plan.changes", params: { rate: 28 } },
+      { key: "plan.timedPart", params: { minutes: 2 } },
+    ]);
+    const through = planFromRoutine(routine, [...records, timed("strum", 28, 300)], noon(28));
+    expect(through[2].result).toEqual({ key: "plan.done" });
+    // Yesterday's practice does not tick off today's.
+    expect(planFromRoutine(routine, records, noon(29)).every((item) => !item.done)).toBe(true);
+  });
+
+  test("timed practice counts towards the day and leaves the judged figures alone", () => {
+    const records = [timed("strum", 27, 300), timed("strum", 28, 90), session("open-strings", 28, 5)];
+    expect(minutesOn(records, noon(28))).toBeCloseTo(6.5);
+    expect(streak(records, noon(28))).toBe(2);
+    expect(bestSpeed(records, timedSource("strum"))).toBeNull();
+    expect(weakBars(records, noon(28))).toEqual([]);
+  });
+
+  test("the plan the app makes can be taken over as a routine", () => {
+    const made = planToday([], noon(28));
+    const items = itemsFromPlan(made);
+    expect(items.map((item) => item.kind)).toEqual(["piece", "piece", "piece", "changes"]);
+    const copy: Routine = { id: "copy", name: "", references: [], items };
+    expect(readRoutines({ routines: [copy] }).routines[0]).toEqual(copy);
+    const plan = planFromRoutine(copy, [], noon(28));
+    expect(plan.map((item) => [item.source, item.mode, item.minutes])).toEqual(
+      made.map((item) => [item.source, item.mode, item.minutes]),
+    );
+  });
+
+  test("a new item of each kind is one that reading keeps", () => {
+    const items = (["piece", "changes", "timed"] as const).map((kind) => newItem(kind, "open-strings"));
+    expect(readRoutines({ routines: [{ id: "r", items }] }).routines[0]).toEqual({
+      id: "r",
+      name: "",
+      references: [],
+      items,
+    });
   });
 });
 

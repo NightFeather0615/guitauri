@@ -8,12 +8,16 @@ import {
   type PracticeRecord,
 } from "./history";
 import type { Message } from "./i18n";
+import { newId, type Reference, type Routine, type RoutineItem, timedSource } from "./routine";
 
 /** How something is to be practised. */
 export interface PracticeSetup {
-  /** An exercise id, or {@link changesSource} for a pair of chords. */
+  /**
+   * What the records know it by: the id of a piece, {@link changesSource}
+   * for a pair of chords, or {@link timedSource} for a timed item.
+   */
   source: string;
-  mode: "wait" | "tempo" | "changes";
+  mode: "wait" | "tempo" | "changes" | "timed";
   /** Tempo mode: the speed to begin at, in percent. */
   speed: number;
   /** Tempo mode: whether to loop and speed up. */
@@ -21,13 +25,28 @@ export interface PracticeSetup {
   /** Counting changes: the two chords, and how long to count for. */
   chords?: [string, string];
   seconds?: number;
+  /** Counting changes: whether every note of a chord is asked for. */
+  strict?: boolean;
+  /** Timed practice: the item of the routine that the time goes to. */
+  item?: string;
 }
 
-/** One entry of the plan for a day. */
-export interface PlanItem extends PracticeSetup {
+/** A plan entry before it is known whether it was practised today. */
+interface Planned extends PracticeSetup {
+  /** Tells the entries of a plan apart. */
+  id: string;
+  /** The player's own name for it, or empty to name it after what is practised. */
+  title: string;
   /** What it is for, in a few words. */
   detail: Message;
   minutes: number;
+  /** A note and links that the player keeps with it. */
+  note: string;
+  references: readonly Reference[];
+}
+
+/** One entry of the plan for a day. */
+export interface PlanItem extends Planned {
   /** Whether it was practised today, and how it went. */
   done: boolean;
   result: Message | null;
@@ -79,6 +98,13 @@ function describeDone(
   if (today.length === 0) {
     return null;
   }
+  if (item.mode === "timed") {
+    if (today.some((record) => record.mode === "timed" && record.finished)) {
+      return { key: "plan.done" };
+    }
+    const seconds = today.reduce((sum, record) => sum + record.seconds, 0);
+    return { key: "plan.timedPart", params: { minutes: Math.max(1, Math.round(seconds / 60)) } };
+  }
   if (item.mode === "changes") {
     const best = bestChanges(today, item.source);
     return best === null ? { key: "plan.changesStopped" } : { key: "plan.changes", params: { rate: best } };
@@ -110,9 +136,9 @@ export function planToday(records: readonly PracticeRecord[], now: number): Plan
   const setups: (PracticeSetup & { detail: Message; minutes: number })[] = [
     { source: WARM_UP, mode: "wait", speed: 100, loop: false, detail: { key: "plan.warmUp" }, minutes: 2 },
   ];
-  const rest = EXERCISES.filter((exercise) => exercise.id !== WARM_UP);
   // Counting today's own progress would move the plan on while it is worked on.
   const before = records.filter((record) => dayOf(record.startedAt) !== dayOf(now));
+  const rest = EXERCISES.filter((exercise) => exercise.id !== WARM_UP);
   const focus = rest.findIndex((exercise) => (bestSpeed(before, exercise.id) ?? 0) < 100);
   for (const exercise of focus < 0 ? [] : rest.slice(focus, focus + 2)) {
     const best = bestSpeed(before, exercise.id);
@@ -145,14 +171,115 @@ export function planToday(records: readonly PracticeRecord[], now: number): Plan
     loop: false,
     chords: pair.chords,
     seconds: CHANGES_SECONDS,
-    detail:
-      pair.best === null
-        ? { key: "plan.changesFirst", params: { seconds: CHANGES_SECONDS } }
-        : { key: "plan.changesBeat", params: { seconds: CHANGES_SECONDS, rate: pair.best } },
+    detail: changesDetail(CHANGES_SECONDS, pair.best),
     minutes: 3,
   });
-  return setups.map((setup) => {
-    const result = describeDone(records, setup, now);
-    return { ...setup, done: result !== null, result };
+  return settle(
+    setups.map((setup) => ({ ...setup, id: setup.source, title: "", note: "", references: [] })),
+    records,
+    now,
+  );
+}
+
+/** What counting changes is for: a first count, or a count to beat. */
+function changesDetail(seconds: number, best: number | null): Message {
+  return best === null
+    ? { key: "plan.changesFirst", params: { seconds } }
+    : { key: "plan.changesBeat", params: { seconds, rate: best } };
+}
+
+/** Adds to each entry whether it was practised today, and how it went. */
+function settle(planned: Planned[], records: readonly PracticeRecord[], now: number): PlanItem[] {
+  return planned.map((entry) => {
+    const result = describeDone(records, entry, now);
+    return { ...entry, done: result !== null, result };
   });
+}
+
+function planItem(item: RoutineItem, before: readonly PracticeRecord[]): Planned {
+  const kept = {
+    id: item.id,
+    title: item.title,
+    minutes: item.minutes,
+    note: item.note,
+    references: item.references,
+  };
+  if (item.kind === "piece") {
+    const { mode, speed, loop } = item;
+    const detail: Message =
+      mode === "wait"
+        ? { key: "plan.wait" }
+        : { key: loop ? "plan.tempoFrom" : "plan.tempoOnce", params: { speed } };
+    return { ...kept, source: item.piece, mode, speed, loop, detail };
+  }
+  if (item.kind === "changes") {
+    const source = changesSource(item.chords);
+    return {
+      ...kept,
+      source,
+      mode: "changes",
+      speed: 100,
+      loop: false,
+      chords: item.chords,
+      seconds: item.seconds,
+      strict: item.strict,
+      detail: changesDetail(item.seconds, bestChanges(before, source)),
+    };
+  }
+  return {
+    ...kept,
+    source: timedSource(item.id),
+    mode: "timed",
+    speed: 100,
+    loop: false,
+    item: item.id,
+    detail: item.bpm === null ? { key: "plan.timed" } : { key: "plan.timedClick", params: { bpm: item.bpm } },
+  };
+}
+
+/**
+ * The plan for the day of `now` as a routine lays it down: its items in
+ * their order, each with whether it was practised today.
+ */
+export function planFromRoutine(
+  routine: Routine,
+  records: readonly PracticeRecord[],
+  now: number,
+): PlanItem[] {
+  const before = records.filter((record) => dayOf(record.startedAt) !== dayOf(now));
+  return settle(
+    routine.items.map((item) => planItem(item, before)),
+    records,
+    now,
+  );
+}
+
+/**
+ * The entries of a plan as items of a routine, for a routine that begins
+ * as a copy of what the app would have planned.
+ */
+export function itemsFromPlan(plan: readonly PlanItem[]): RoutineItem[] {
+  const items: RoutineItem[] = [];
+  for (const entry of plan) {
+    const base = { id: newId(), title: entry.title, minutes: entry.minutes, note: "", references: [] };
+    if (entry.mode === "wait" || entry.mode === "tempo") {
+      items.push({
+        ...base,
+        kind: "piece",
+        piece: entry.source,
+        mode: entry.mode,
+        speed: entry.speed,
+        loop: entry.loop,
+      });
+    } else if (entry.mode === "changes" && entry.chords !== undefined) {
+      items.push({
+        ...base,
+        kind: "changes",
+        chords: entry.chords,
+        seconds: entry.seconds ?? CHANGES_SECONDS,
+        strict: entry.strict ?? false,
+      });
+    }
+  }
+  return items;
 }

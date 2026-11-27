@@ -1,0 +1,311 @@
+/**
+ * Routines: lists of things to practise that the player puts together, each
+ * with the time it is given and links to whatever goes with it. The plan for
+ * a day can be taken from one.
+ *
+ * A routine is plain data. Whatever is read back, from storage or from a
+ * file someone handed on, goes through {@link readRoutines}, which keeps
+ * only what the app knows how to show: text of a bounded length, numbers in
+ * range, and links that lead to the web and nowhere else.
+ */
+import { findChord } from "../chords";
+
+/**
+ * Something to read or watch alongside what is practised: a lesson, a
+ * video, a page of a book. It is pointed to and never kept, so that a
+ * routine can follow a course without holding any of it.
+ */
+export interface Reference {
+  /** What it is, in the player's words. */
+  label: string;
+  /**
+   * An address beginning with `http://` or `https://`, or null for what is
+   * not on the web.
+   */
+  url: string | null;
+  /** Where in it to look, such as a time in a video. Shown, never used. */
+  at: string;
+}
+
+interface ItemBase {
+  /** Stays the same when the item is renamed; records are told by it. */
+  id: string;
+  /** The player's own name for it, or empty to name it after what is practised. */
+  title: string;
+  /** Minutes it is given. */
+  minutes: number;
+  /** A note to oneself. */
+  note: string;
+  references: Reference[];
+}
+
+/** A score or an exercise, played in one of the two modes. */
+export interface PieceItem extends ItemBase {
+  kind: "piece";
+  /** The id of the piece in the library. */
+  piece: string;
+  mode: "wait" | "tempo";
+  /** Tempo mode: the speed to begin at, in percent, and whether to loop. */
+  speed: number;
+  loop: boolean;
+}
+
+/** Counting the changes between two chords. */
+export interface ChangesItem extends ItemBase {
+  kind: "changes";
+  chords: [string, string];
+  seconds: number;
+  strict: boolean;
+}
+
+/** Practice that the app does not judge: the time is kept, nothing more. */
+export interface TimedItem extends ItemBase {
+  kind: "timed";
+  /** Beats a minute of the metronome that goes with it, or null for none. */
+  bpm: number | null;
+}
+
+export type RoutineItem = PieceItem | ChangesItem | TimedItem;
+
+export interface Routine {
+  id: string;
+  name: string;
+  /** What the routine as a whole goes with, such as the lessons of a week. */
+  references: Reference[];
+  items: RoutineItem[];
+}
+
+/** The routines of the player, and which of them the day is planned from. */
+export interface Routines {
+  routines: Routine[];
+  /** The id of a routine, or null for the plan the app makes itself. */
+  active: string | null;
+}
+
+export const MAX_ROUTINES = 50;
+export const MAX_ITEMS = 40;
+export const MAX_REFERENCES = 8;
+export const MAX_MINUTES = 120;
+
+/** Longest name, title or label, longest note, address and place. */
+const MAX_NAME = 120;
+const MAX_NOTE = 2000;
+const MAX_URL = 2000;
+const MAX_PLACE = 40;
+
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** An id that nothing else has. */
+export function newId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(9));
+  return Array.from(bytes, (byte) => byte.toString(36).padStart(2, "0")).join("");
+}
+
+/** Identifies the time spent on a timed item in the records. */
+export function timedSource(item: string): string {
+  return `item:${item}`;
+}
+
+/**
+ * The address as a link may carry it, or null when it leads anywhere but
+ * to the web. A link is the one thing in a routine that acts when pressed,
+ * so nothing like `javascript:` or `file:` gets through.
+ */
+export function readUrl(text: string): string | null {
+  if (text.length > MAX_URL) {
+    return null;
+  }
+  try {
+    const url = new URL(text);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** An address as it was typed, with `https://` put before a bare one. */
+export function completeUrl(typed: string): string {
+  const text = typed.trim();
+  return text === "" || /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`;
+}
+
+function text(value: unknown, longest: number): string {
+  return typeof value === "string" ? value.trim().slice(0, longest) : "";
+}
+
+function whole(value: unknown, least: number, most: number, otherwise: number): number {
+  const number = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : otherwise;
+  return Math.max(least, Math.min(most, number));
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function list(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/** The id that was stored, or a new one when it is unusable or taken. */
+function readId(value: unknown, taken: Set<string>): string {
+  const id = typeof value === "string" && ID.test(value) && !taken.has(value) ? value : newId();
+  taken.add(id);
+  return id;
+}
+
+/**
+ * A reference as it may be kept, or null. One whose address is refused is
+ * dropped whole: its label would promise a link that is not there.
+ */
+export function readReference(value: unknown): Reference | null {
+  const fields = record(value);
+  if (fields === null) {
+    return null;
+  }
+  const label = text(fields.label, MAX_NAME);
+  const typed = typeof fields.url === "string" ? fields.url.trim() : "";
+  const url = typed === "" ? null : readUrl(typed);
+  if ((typed !== "" && url === null) || (url === null && label === "")) {
+    return null;
+  }
+  return { label, url, at: text(fields.at, MAX_PLACE) };
+}
+
+function readReferences(value: unknown): Reference[] {
+  return list(value)
+    .map(readReference)
+    .filter((reference) => reference !== null)
+    .slice(0, MAX_REFERENCES);
+}
+
+/** An item as the app understands it, or null when it is of no known kind. */
+function readItem(value: unknown, taken: Set<string>): RoutineItem | null {
+  const fields = record(value);
+  if (fields === null) {
+    return null;
+  }
+  const base = (minutes: number): ItemBase => ({
+    id: readId(fields.id, taken),
+    title: text(fields.title, MAX_NAME),
+    minutes: whole(fields.minutes, 1, MAX_MINUTES, minutes),
+    note: text(fields.note, MAX_NOTE),
+    references: readReferences(fields.references),
+  });
+  if (fields.kind === "piece") {
+    const piece = text(fields.piece, 200);
+    if (piece === "") {
+      return null;
+    }
+    return {
+      ...base(5),
+      kind: "piece",
+      piece,
+      mode: fields.mode === "tempo" ? "tempo" : "wait",
+      speed: whole(fields.speed, 20, 200, 100),
+      loop: fields.loop === true,
+    };
+  }
+  if (fields.kind === "changes") {
+    const chords = list(fields.chords);
+    const [first, second] = chords;
+    if (
+      chords.length !== 2 ||
+      typeof first !== "string" ||
+      typeof second !== "string" ||
+      first === second ||
+      findChord(first) === undefined ||
+      findChord(second) === undefined
+    ) {
+      return null;
+    }
+    return {
+      ...base(2),
+      kind: "changes",
+      chords: [first, second],
+      seconds: whole(fields.seconds, 10, 600, 60),
+      strict: fields.strict === true,
+    };
+  }
+  if (fields.kind === "timed") {
+    return {
+      ...base(5),
+      kind: "timed",
+      bpm: typeof fields.bpm === "number" ? whole(fields.bpm, 30, 300, 80) : null,
+    };
+  }
+  return null;
+}
+
+/**
+ * Routines as the app understands them, from whatever was stored. What is
+ * not understood is left out rather than guessed at. Ids are made to differ
+ * across all routines, since an item is found by its id alone.
+ */
+export function readRoutines(stored: unknown): Routines {
+  const fields = record(stored);
+  const taken = new Set<string>();
+  const routines: Routine[] = [];
+  for (const one of list(fields?.routines).slice(0, MAX_ROUTINES)) {
+    const routine = record(one);
+    if (routine === null) {
+      continue;
+    }
+    routines.push({
+      id: readId(routine.id, taken),
+      name: text(routine.name, MAX_NAME),
+      references: readReferences(routine.references),
+      items: list(routine.items)
+        .map((item) => readItem(item, taken))
+        .filter((item) => item !== null)
+        .slice(0, MAX_ITEMS),
+    });
+  }
+  const active = routines.find((routine) => routine.id === fields?.active);
+  return { routines, active: active?.id ?? null };
+}
+
+/** A new item of a kind, set up the way most are wanted. */
+export function newItem(kind: RoutineItem["kind"], piece: string): RoutineItem {
+  const base = { id: newId(), title: "", note: "", references: [] };
+  if (kind === "piece") {
+    return { ...base, kind, minutes: 5, piece, mode: "wait", speed: 100, loop: true };
+  }
+  if (kind === "changes") {
+    return { ...base, kind, minutes: 2, chords: ["A", "D"], seconds: 60, strict: false };
+  }
+  return { ...base, kind, minutes: 5, bpm: null };
+}
+
+/** The item with an id, and the routine it is in, or null. */
+export function findItem(
+  all: Routines,
+  id: string,
+): { routine: Routine; item: RoutineItem } | null {
+  for (const routine of all.routines) {
+    const item = routine.items.find((one) => one.id === id);
+    if (item !== undefined) {
+      return { routine, item };
+    }
+  }
+  return null;
+}
+
+const KEY = "guitauri.routines";
+
+export function loadRoutines(): Routines {
+  try {
+    return readRoutines(JSON.parse(localStorage.getItem(KEY) ?? "{}"));
+  } catch {
+    return { routines: [], active: null };
+  }
+}
+
+export function saveRoutines(routines: Routines): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(routines));
+  } catch {
+    // Without storage the routines last for this visit.
+  }
+}

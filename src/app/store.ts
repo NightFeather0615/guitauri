@@ -1,19 +1,29 @@
 /** What the screens share among themselves: where the app is, and what to practise how. */
 import { batch, signal } from "@preact/signals";
 import { findChord } from "../chords";
-import { bars, endChanges, endPractice, history, openPiece, piece } from "./engine";
+import { bars, endChanges, endPractice, endTimed, history, openPiece, piece } from "./engine";
 import { changesPairs } from "./history";
 import { EXERCISE_PIECES, listFiles, type Piece } from "./library";
+import {
+  loadRoutines,
+  MAX_ROUTINES,
+  newId,
+  type Routine,
+  type RoutineItem,
+  type Routines,
+  saveRoutines,
+} from "./routine";
 
-export type View = "today" | "library" | "practice" | "changes" | "setup";
+export type View = "today" | "library" | "practice" | "changes" | "routine" | "timer" | "setup";
 
-const VIEWS: readonly View[] = ["today", "library", "practice", "changes", "setup"];
+const VIEWS: readonly View[] = ["today", "library", "practice", "changes", "routine", "timer", "setup"];
 
 interface Route {
   view: View;
   /**
    * For the practice screen, the id of the piece; for counting changes, the
-   * two chords with a plus sign between them.
+   * two chords with a plus sign between them; for a routine, its id; for
+   * the timer, the id of the item that is timed.
    */
   arg: string;
 }
@@ -117,13 +127,59 @@ export function practiseChanges(setup: Partial<ChangesChoice> = {}): void {
   location.hash = hrefTo("changes", changesChoice.value.chords.join("+"));
 }
 
+/** The routines the player has put together. */
+export const routines = signal<Routines>(loadRoutines());
+
+function keep(next: Routines): void {
+  routines.value = next;
+  saveRoutines(next);
+}
+
+/** The routine that the day is planned from, or null for the app's own plan. */
+export function activeRoutine(): Routine | null {
+  const { routines: all, active } = routines.value;
+  return all.find((routine) => routine.id === active) ?? null;
+}
+
+/** Plans the day from a routine, or from what the app makes of the records. */
+export function planFrom(id: string | null): void {
+  keep({ ...routines.value, active: id });
+}
+
+/** Adds a routine and plans the day from it. Returns null when there are too many. */
+export function addRoutine(name: string, items: RoutineItem[] = []): Routine | null {
+  if (routines.value.routines.length >= MAX_ROUTINES) {
+    return null;
+  }
+  const routine: Routine = { id: newId(), name, references: [], items };
+  keep({ routines: [...routines.value.routines, routine], active: routine.id });
+  return routine;
+}
+
+export function changeRoutine(id: string, patch: Partial<Omit<Routine, "id">>): void {
+  keep({
+    ...routines.value,
+    routines: routines.value.routines.map((routine) =>
+      routine.id === id ? { ...routine, ...patch } : routine,
+    ),
+  });
+}
+
+export function removeRoutine(id: string): void {
+  const { routines: all, active } = routines.value;
+  keep({ routines: all.filter((routine) => routine.id !== id), active: active === id ? null : active });
+}
+
 /** Brings what is open in line with the address. */
 async function follow(): Promise<void> {
   const next = readHash();
-  const left = route.value.view;
+  const left = route.value;
   route.value = next;
-  if (left === "changes" && next.view !== "changes") {
+  if (left.view === "changes" && next.view !== "changes") {
     endChanges();
+  }
+  if (left.view === "timer" && (next.view !== "timer" || next.arg !== left.arg)) {
+    endTimed();
   }
   if (next.view === "changes") {
     const named = next.arg.split("+");

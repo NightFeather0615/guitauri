@@ -5,13 +5,23 @@ import {
   minutesOn,
   type PracticeRecord,
   streak,
+  type TimedRecord,
   weakBars,
   weekMinutes,
 } from "../history";
 import { locale, say, t } from "../i18n";
 import { nameOf } from "../library";
-import { hrefTo, practise, practiseChanges } from "../store";
-import { type PlanItem, planToday } from "../today";
+import {
+  activeRoutine,
+  addRoutine,
+  hrefTo,
+  planFrom,
+  practise,
+  practiseChanges,
+  routines,
+} from "../store";
+import { type PlanItem, planFromRoutine, planToday } from "../today";
+import { pieceKnown, pieceName, References } from "./items";
 
 /** The days of a week, Monday first, as the language names them. */
 function weekdays(style: "narrow" | "long"): string[] {
@@ -21,19 +31,42 @@ function weekdays(style: "narrow" | "long"): string[] {
 }
 
 function planName(item: PlanItem): string {
-  return item.chords === undefined ? nameOf(item.source, item.source) : item.chords.join(" ↔ ");
+  if (item.title !== "") {
+    return item.title;
+  }
+  if (item.chords !== undefined) {
+    return item.chords.join(" ↔ ");
+  }
+  return item.mode === "timed" ? t("routine.untitled") : pieceName(item.source);
+}
+
+/** Whether there is anything to open for an entry of the plan. */
+function canStart(item: PlanItem): boolean {
+  return item.mode === "changes" || item.mode === "timed" || pieceKnown(item.source);
 }
 
 function startItem(item: PlanItem): void {
-  if (item.mode === "changes") {
-    practiseChanges({ chords: item.chords, seconds: item.seconds });
+  if (item.mode === "timed") {
+    location.hash = hrefTo("timer", item.item ?? "");
+  } else if (item.mode === "changes") {
+    practiseChanges({
+      chords: item.chords,
+      seconds: item.seconds,
+      ...(item.strict === undefined ? {} : { strict: item.strict }),
+    });
   } else {
     practise(item.source, { mode: item.mode, speed: item.speed, loop: item.loop, autoSpeed: true });
   }
 }
 
 /** The card that takes the player back to what was practised last. */
-function Resume({ records, latest }: { records: readonly PracticeRecord[]; latest: PracticeRecord }) {
+function Resume({
+  records,
+  latest,
+}: {
+  records: readonly PracticeRecord[];
+  latest: Exclude<PracticeRecord, TimedRecord>;
+}) {
   let detail: string;
   let resume: () => void;
   if (latest.mode === "changes") {
@@ -68,13 +101,23 @@ export function Today() {
   const records = history.value;
   const goal = settings.value.dailyGoalMinutes;
   const minutes = Math.round(minutesOn(records, now));
-  const plan = planToday(records, now);
+  const all = routines.value.routines;
+  const routine = activeRoutine();
+  const plan = routine === null ? planToday(records, now) : planFromRoutine(routine, records, now);
+  const create = () => {
+    const made = addRoutine("");
+    if (made !== null) {
+      location.hash = hrefTo("routine", made.id);
+    }
+  };
   const next = plan.findIndex((item) => !item.done);
   const week = weekMinutes(records, now);
   const tallest = Math.max(goal, ...week);
   const today = (new Date(now).getDay() + 6) % 7;
   const weak = weakBars(records, now);
-  const latest = records.length === 0 ? null : records.reduce((a, b) => (b.startedAt > a.startedAt ? b : a));
+  // Timed practice is taken up again from the plan, which knows its item.
+  const judged = records.filter((record) => record.mode !== "timed");
+  const latest = judged.length === 0 ? null : judged.reduce((a, b) => (b.startedAt > a.startedAt ? b : a));
   const letters = weekdays("narrow");
   const names = weekdays("long");
   const date = new Intl.DateTimeFormat(locale.value, { month: "long", day: "numeric", weekday: "long" });
@@ -105,22 +148,68 @@ export function Today() {
       <div class="cards" style={{ alignItems: "flex-start" }}>
         <section class="card" style={{ flex: "2 1 520px" }} aria-labelledby="plan-title">
           <div class="row spread">
-            <h2 id="plan-title">{t("today.plan")}</h2>
+            <h2 id="plan-title">
+              {routine === null ? t("today.plan") : routine.name === "" ? t("routine.unnamed") : routine.name}
+            </h2>
             <span class="small muted">
-              {t("today.planNote", { minutes: plan.reduce((sum, item) => sum + item.minutes, 0) })}
+              {t(routine === null ? "today.planNote" : "today.routineNote", {
+                minutes: plan.reduce((sum, item) => sum + item.minutes, 0),
+              })}
             </span>
           </div>
+          <div class="row" style={{ marginTop: "12px" }}>
+            {all.length > 0 && (
+              <label class="field">
+                {t("today.planFrom")}
+                <select
+                  id="plan-source"
+                  value={routine?.id ?? ""}
+                  onChange={(event) => planFrom(event.currentTarget.value === "" ? null : event.currentTarget.value)}
+                >
+                  <option value="">{t("today.automatic")}</option>
+                  {all.map((one) => (
+                    <option key={one.id} value={one.id}>
+                      {one.name === "" ? t("routine.unnamed") : one.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {routine !== null && (
+              <a id="edit-routine" class="button" href={hrefTo("routine", routine.id)}>
+                {t("today.editRoutine")}
+              </a>
+            )}
+            <button type="button" id="new-routine" class="button" onClick={create}>
+              {t("today.newRoutine")}
+            </button>
+          </div>
+          {routine !== null && routine.references.length > 0 && (
+            <div class="stack" style={{ gap: "6px", marginTop: "14px" }}>
+              <div class="small muted">{t("routine.lessons")}</div>
+              <References references={routine.references} />
+            </div>
+          )}
+          {plan.length === 0 && (
+            <p class="small muted" style={{ marginTop: "14px" }}>
+              {t("today.emptyRoutine")}
+            </p>
+          )}
           <ol class="plain plan" style={{ marginTop: "14px" }}>
             {plan.map((item, i) => {
               const name = planName(item);
               return (
-                <li key={item.source}>
+                <li key={item.id}>
                   <div class={`badge ${item.done ? "done" : i === next ? "next" : ""}`} aria-hidden="true">
                     {item.done ? "✓" : i + 1}
                   </div>
-                  <div class="grow">
-                    <div style={{ fontSize: "16px", fontWeight: 500 }}>{name}</div>
-                    <div class="small muted">{say(item.detail)}</div>
+                  <div class="grow stack" style={{ gap: "6px" }}>
+                    <div>
+                      <div style={{ fontSize: "16px", fontWeight: 500 }}>{name}</div>
+                      <div class="small muted">{say(item.detail)}</div>
+                    </div>
+                    {item.note !== "" && <div class="small note">{item.note}</div>}
+                    <References references={item.references} />
                   </div>
                   <div class="num small muted" style={{ minWidth: "56px" }}>
                     {t("today.minutes", { minutes: item.minutes })}
@@ -130,6 +219,7 @@ export function Today() {
                     type="button"
                     class={`button ${i === next ? "primary" : ""}`}
                     aria-label={t(item.done ? "today.againItem" : "today.startItem", { name })}
+                    disabled={!canStart(item)}
                     onClick={() => startItem(item)}
                   >
                     {t(item.done ? "today.again" : "today.start")}

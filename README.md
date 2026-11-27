@@ -12,6 +12,9 @@ judges whether the notes of a score were played.
     into a minute.
 *   **Today**: a short plan for the day made from what was practised before,
     the minutes practised this week, and the bars that go wrong most often.
+*   **Routines**: a plan of your own instead, put together from scores, chord
+    changes and timed practice, each item with a note and links to the lesson
+    it belongs to.
 *   **Library**: built-in exercises and imported Guitar Pro or MusicXML scores,
     each with the best speed reached.
 *   A tuner, a metronome and a measurement of the audio latency.
@@ -133,7 +136,8 @@ The app has four screens, reached from the rail on the left.
 1.  **Today** lists what to practise today and starts each item set up as it
     should be. The plan is a warm-up, the first built-in exercise not yet
     mastered at full speed, the one after it, and chord changes with the first
-    pair of chords that does not yet reach 40 changes a minute.
+    pair of chords that does not yet reach 40 changes a minute. With *New
+    routine* the plan becomes one of your own; see the section on routines.
 
 ### Reporting a misjudgement
 
@@ -174,6 +178,42 @@ A strum is judged 0.2 s after it begins. It begins with an attack or, since
 a strum over strings that still ring often shows none, with a rise of the
 level by 4 dB. The clicks are pitched above what the detector listens to, so
 through speakers they are not taken for strums.
+
+## Routines
+
+A routine is a list of things to practise, in order, that takes the place of
+the plan the app makes. It is meant for following a course or a teacher: the
+routine says what to practise this week, and points to the lessons without
+holding any of them.
+
+*New routine* on the Today screen opens an empty one. An item is one of three
+kinds:
+
+*   **Score or exercise**: a piece of the library in wait mode or in tempo
+    mode, with the speed to begin at.
+*   **Chord changes**: two chords, the time to count for, and loose or strict
+    judging.
+*   **Timed practice**: anything the app cannot judge, such as strumming along
+    with a song or an exercise for the fretting hand. A timer runs for the
+    minutes the item is given, with a metronome if wanted, and three clicks
+    mark the end. The app does not listen; the time counts towards the day.
+    Time that is stopped within 15 s is not kept.
+
+Every item has the minutes it is given, an optional title and note, and up to
+eight references. A reference is a label with an address on the web, or
+without one for what is not on the web, such as a page of a book; it can name
+a place in it, such as a time in a video. The routine itself has references
+too, for the lessons it goes with. A link opens in the browser of the system.
+Only addresses beginning with `http://` or `https://` are kept, and nothing
+behind a link is fetched or stored.
+
+Items are told apart by an id that stays when they are renamed or moved, so
+the record of a timed item survives both. An item for a score that was
+removed from the library stays in the routine and cannot be started until
+another score is chosen for it.
+
+*Planned from* on the Today screen switches between the routines and the plan
+the app makes. An item is ticked off once it was practised that day.
 
 ## Tempo mode
 
@@ -280,15 +320,20 @@ at least 6 dB below the level gate, or room noise is taken for sound.
 *   `src/update.ts`: updates of the desktop app.
 *   `src/app/`: the app itself, built with [Preact](https://preactjs.com/).
     *   `engine.ts`: everything behind the screens: listening, running a
-        session in either mode, counting chord changes, measuring latency, the
-        metronome, exporting a sample. It publishes its state as signals and
-        never touches the page.
+        session in either mode, counting chord changes, timing practice that
+        is not judged, measuring latency, the metronome, exporting a sample.
+        It publishes its state as signals and never touches the page.
     *   `settings.ts`: what the user has set up, and the thresholds each
         strictness stands for.
-    *   `history.ts`: the record of what was practised and what is read from
-        it: minutes per day, the streak, the best speed of a piece, weak bars,
-        the most changes a minute between two chords.
-    *   `today.ts`: the plan for the day.
+    *   `history.ts`: the record of what was practised, whether on a score,
+        between two chords or only timed, and what is read from it: minutes
+        per day, the streak, the best speed of a piece, weak bars, the most
+        changes a minute between two chords.
+    *   `routine.ts`: routines, and the check that everything read back
+        into one goes through: text of bounded length, numbers in range,
+        links to the web only.
+    *   `today.ts`: the plan for the day, made from the history or taken from
+        a routine.
     *   `library.ts`: the pieces, and imported scores in IndexedDB.
     *   `store.ts`: which screen is open and how each is set up.
     *   `i18n.ts`, `locales/`: the words of the interface. `locales/en.ts` is
@@ -297,12 +342,13 @@ at least 6 dB below the level gate, or room noise is taken for sound.
         list it in `i18n.ts`. The rest of the code holds no interface text:
         what lies behind the screens hands them message keys.
     *   `views/`: the screens.
-*   `src-tauri/`: the shell of the desktop app (Rust).
+*   `src-tauri/`: the shell of the desktop app (Rust). It opens the window,
+    updates the app, and hands links to the browser of the system.
 *   `test/`: tests of the detection core.
     *   `dsp.test.ts`, `verify.test.ts`, `tempo.test.ts`, `changes.test.ts`:
         synthesized plucks and strums.
-    *   `app.test.ts`: settings, history, the plan for the day, and that the
-        catalogues fill in the same things.
+    *   `app.test.ts`: settings, history, routines, the plan for the day,
+        and that the catalogues fill in the same things.
     *   `electric.test.ts`: an electric guitar plugged straight in, likewise
         synthesized.
     *   `recordings.test.ts`: replays recordings of a real guitar from
@@ -344,6 +390,8 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     There it follows 100 changes a minute; at 120, strums over the ringing
     chord before begin to go unnoticed.
 *   With loose judging a strum that is neither of the two chords can count.
+*   Timed practice is not listened to: the app takes the player's word for
+    the time.
 *   Fast passages, eighth notes from about 120 beats a minute, lose notes
     while other strings ring.
 *   A pluck drowned by louder ringing strings, with no attack to be heard, is
@@ -361,9 +409,9 @@ at least 6 dB below the level gate, or room noise is taken for sound.
 *   The screens themselves have no automated tests. They were checked by
     driving the app in a browser with a synthesized recording as the
     microphone.
-*   The record of past sessions and the settings live in the browser's
-    storage on one device. They are not synchronized or backed up, and the
-    desktop app and a browser do not share them.
+*   The record of past sessions, the routines and the settings live in the
+    browser's storage on one device. They are not synchronized or backed up,
+    and the desktop app and a browser do not share them.
 
 ## Licence
 

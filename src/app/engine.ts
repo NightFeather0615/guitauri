@@ -27,6 +27,7 @@ import {
 } from "./history";
 import type { Message } from "./i18n";
 import { loadScore, type Piece } from "./library";
+import { timedSource } from "./routine";
 import { type Judging, judgingFor, loadSettings, saveSettings, type Settings } from "./settings";
 
 // --- Settings and history ----------------------------------------------------
@@ -358,6 +359,7 @@ function describeTimed(result: TimedResult): Outcome {
 export async function startPractice(wanted: PracticeConfig): Promise<boolean> {
   stopRun();
   endChanges();
+  endTimed();
   const inRange = steps.value.filter((step) => step.bar >= wanted.from && step.bar <= wanted.to);
   if (inRange.length === 0) {
     pieceError.value = { key: "piece.noNotes" };
@@ -722,6 +724,7 @@ export async function startChanges(wanted: ChangesConfig): Promise<boolean> {
   }
   endPractice();
   endChanges();
+  endTimed();
   if (!(await listen()) || capture === null || !(await clockReady()) || clockOffset === null) {
     return false;
   }
@@ -846,6 +849,124 @@ export function endChanges(): void {
   });
 }
 
+// --- Timed practice ----------------------------------------------------------
+
+/**
+ * Practice that is not judged, such as strumming along with a song: the
+ * time is kept and remembered, and a metronome clicks along if wanted.
+ */
+export interface TimedConfig {
+  /** The item of a routine that the time goes to. */
+  item: string;
+  /** What the item is called, for the record. */
+  name: string;
+  seconds: number;
+  /** Beats a minute of the metronome, or null for none. */
+  bpm: number | null;
+}
+
+export type TimedPhase = "idle" | "running" | "finished" | "stopped";
+
+export const timedPhase = signal<TimedPhase>("idle");
+/** How the time that is running, or that ended last, was set up. */
+export const timedRun = signal<TimedConfig | null>(null);
+/** Seconds left, rounded up, and how much of the time is over, from 0 to 1. */
+export const timedLeft = signal(0);
+export const timedShare = signal(0);
+/** Seconds that the time which ended last came to. */
+export const timedSeconds = signal(0);
+
+interface TimedGoing {
+  config: TimedConfig;
+  startedAt: number;
+  /** What the clicks at the end play into; cut off to silence them. */
+  output: GainNode;
+  /** Ends the time, also while the page is hidden and draws nothing. */
+  timer: number;
+}
+
+let timed: TimedGoing | null = null;
+
+/** Seconds below which time that was stopped is not remembered. */
+export const SHORTEST_TIMED = 15;
+
+/** Starts the time on an item of a routine. */
+export function startTimed(wanted: TimedConfig): void {
+  endPractice();
+  endChanges();
+  endTimed();
+  const context = toolsContext();
+  void context.resume();
+  const output = context.createGain();
+  output.connect(context.destination);
+  // On the clock of the audio, the end is heard on time whatever the page does.
+  const ends = context.currentTime + wanted.seconds;
+  for (let i = 0; i < 3; i++) {
+    playClick(output, ends + i * 0.2, "accent");
+  }
+  if (wanted.bpm !== null) {
+    startMetronome(wanted.bpm, 4);
+  }
+  const going: TimedGoing = {
+    config: wanted,
+    startedAt: Date.now(),
+    output,
+    timer: window.setTimeout(() => closeTimed(going, true), wanted.seconds * 1000),
+  };
+  timed = going;
+  batch(() => {
+    timedRun.value = wanted;
+    timedPhase.value = "running";
+    timedLeft.value = wanted.seconds;
+    timedShare.value = 0;
+  });
+}
+
+/** Ends the time and writes it into the history if it came to anything. */
+function closeTimed(going: TimedGoing, finished: boolean): void {
+  if (timed !== going) {
+    return;
+  }
+  timed = null;
+  window.clearTimeout(going.timer);
+  if (!finished) {
+    going.output.disconnect();
+  }
+  if (going.config.bpm !== null) {
+    stopMetronome();
+  }
+  const { item, name, seconds: planned } = going.config;
+  const seconds = finished ? planned : Math.min(planned, Math.round((Date.now() - going.startedAt) / 1000));
+  if (finished || seconds >= SHORTEST_TIMED) {
+    history.value = [
+      ...history.value,
+      { source: timedSource(item), name, mode: "timed", startedAt: going.startedAt, seconds, planned, finished },
+    ];
+    saveHistory(history.value);
+  }
+  batch(() => {
+    timedPhase.value = finished ? "finished" : "stopped";
+    timedLeft.value = 0;
+    timedSeconds.value = seconds;
+  });
+}
+
+/** Stops the time where it is. What was practised is kept. */
+export function stopTimed(): void {
+  if (timed !== null) {
+    closeTimed(timed, false);
+  }
+}
+
+/** Stops and clears the time, as when the screen is left. */
+export function endTimed(): void {
+  stopTimed();
+  batch(() => {
+    timedPhase.value = "idle";
+    timedRun.value = null;
+  });
+}
+
 // --- Latency -----------------------------------------------------------------
 
 /** A measurement of latency in progress. */
@@ -901,7 +1022,18 @@ export async function calibrate(): Promise<void> {
 
 // --- Metronome ---------------------------------------------------------------
 
-/** The metronome of the tools, with an audio context of its own. */
+/**
+ * The audio context of the tools, apart from the one that listens: they
+ * sound whether or not the microphone is open.
+ */
+let tools: AudioContext | null = null;
+
+function toolsContext(): AudioContext {
+  tools ??= new AudioContext({ latencyHint: "interactive" });
+  return tools;
+}
+
+/** The metronome of the tools. */
 let metronome: Metronome | null = null;
 
 export const metronomeRunning = signal(false);
@@ -910,7 +1042,7 @@ export const metronomeBeat = signal(-1);
 export const metronomeTick = signal(false);
 
 export function startMetronome(bpm: number, beatsPerBar: number): void {
-  metronome ??= new Metronome(new AudioContext({ latencyHint: "interactive" }));
+  metronome ??= new Metronome(toolsContext());
   metronome.start(bpm, beatsPerBar);
   metronomeRunning.value = true;
 }
@@ -959,6 +1091,14 @@ function tick(): void {
   if (metronome !== null && metronomeRunning.value) {
     set(metronomeBeat, metronome.beatNow());
     set(metronomeTick, metronome.sinceBeat() < 0.1);
+  }
+  if (timed !== null) {
+    const { config, startedAt } = timed;
+    const elapsed = (Date.now() - startedAt) / 1000;
+    batch(() => {
+      set(timedLeft, Math.max(0, Math.ceil(config.seconds - elapsed)));
+      set(timedShare, Math.min(1, elapsed / config.seconds));
+    });
   }
   const frame = lastFrame;
   if (frame === null) {

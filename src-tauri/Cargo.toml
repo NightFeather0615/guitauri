@@ -18,6 +18,7 @@ tauri = { version = "2.12.7", features = [] }
 tauri-plugin-process = "2"
 # The plugin settings are compiled in as JSON.
 serde_json = "1"
+tauri-plugin-opener = "2"
 
 # Phones are updated through their app stores.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
