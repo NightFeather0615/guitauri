@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { Analyzer } from "../src/dsp/analyzer";
 import { Tuner, type TunerFrame } from "../src/dsp/tuner";
@@ -70,9 +71,12 @@ describe("tuner", () => {
     expect(Math.abs((reading?.cents ?? 99) - cents)).toBeLessThan(3);
   });
 
-  test("the sixth string in a desk-microphone recording reads a little flat", () => {
+  // The recordings are not part of the repository.
+  const recording = "test/fixtures/repeated-notes_20261127-090935.wav";
+
+  test.skipIf(!existsSync(recording))("the sixth string in a desk-microphone recording reads a little flat", () => {
     // Repeated plucks of the open low E, 7.1 to 9.6 s.
-    const { sampleRate, samples } = readWav("test/fixtures/repeated-notes_20261127-090935.wav");
+    const { sampleRate, samples } = readWav(recording);
     const analyzer = new Analyzer(sampleRate);
     const tuner = new Tuner();
     const cents: number[] = [];
