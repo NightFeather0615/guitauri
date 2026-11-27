@@ -1,4 +1,5 @@
 /** The parts of the app that do not touch the page: settings, history, plan. */
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import {
   bestChanges,
@@ -18,6 +19,7 @@ import {
 import { type Language, resolveLocale, translate } from "../src/app/i18n";
 import { en } from "../src/app/locales/en";
 import { zhTW } from "../src/app/locales/zh-TW";
+import { MAX_PACK_SIZE, PACK_FORMAT, packFileName, readPack, writePack } from "../src/app/pack";
 import {
   completeUrl,
   findItem,
@@ -26,6 +28,7 @@ import {
   newItem,
   readRoutines,
   readUrl,
+  relinkScores,
   type Routine,
   timedSource,
 } from "../src/app/routine";
@@ -302,6 +305,7 @@ describe("routines", () => {
             note: "",
             references: [],
             piece: "c-major-scale",
+            pieceName: "",
             mode: "tempo",
             speed: 70,
             loop: true,
@@ -403,7 +407,7 @@ describe("routines", () => {
     expect(read.routines[0].name).toBe("");
     expect(read.routines[0].items).toHaveLength(4);
     expect(changesItem).toMatchObject({ kind: "changes", chords: ["E", "Am"], seconds: 10, minutes: 1, strict: false });
-    expect(pieceItem).toMatchObject({ kind: "piece", piece: "legato", mode: "wait", speed: 20, minutes: 120, loop: false });
+    expect(pieceItem).toMatchObject({ kind: "piece", piece: "legato", pieceName: "", mode: "wait", speed: 20, minutes: 120, loop: false });
     expect(long).toMatchObject({ kind: "timed", bpm: 300, minutes: 5 });
     expect(long.title).toHaveLength(120);
     expect(linked.references).toHaveLength(MAX_REFERENCES);
@@ -497,6 +501,138 @@ describe("routines", () => {
       references: [],
       items,
     });
+  });
+});
+
+describe("routines as files", () => {
+  const song: Routine = {
+    id: "week-two",
+    name: "Week two",
+    references: [{ label: "Lesson 4", url: "https://example.com/lessons/4", at: "" }],
+    items: [
+      {
+        id: "song",
+        kind: "piece",
+        title: "",
+        minutes: 10,
+        note: "Without the backing track once.",
+        references: [],
+        piece: "file:here",
+        pieceName: "two-chords.gp",
+        mode: "wait",
+        speed: 100,
+        loop: false,
+      },
+      { id: "strum", kind: "timed", title: "Strum along", minutes: 5, note: "", references: [], bpm: null },
+    ],
+  };
+
+  /** A routine without the ids, which reading a file makes anew. */
+  const content = (routine: Routine) => ({
+    ...routine,
+    id: "",
+    items: routine.items.map((item) => ({ ...item, id: "" })),
+  });
+
+  test("a routine written to a file is read back the same, under new ids", () => {
+    const read = readPack(writePack([song]));
+    if ("error" in read) {
+      throw new Error(read.error);
+    }
+    expect(read.routines.map(content)).toEqual([content(song)]);
+    const ids = [read.routines[0].id, ...read.routines[0].items.map((item) => item.id)];
+    expect(new Set([...ids, "week-two", "song", "strum"]).size).toBe(6);
+    // Read twice, it is there twice, and neither copy takes the other's records.
+    const again = readPack(writePack([song]));
+    expect("error" in again ? [] : again.routines[0].items.map((item) => item.id)).not.toEqual(ids.slice(1));
+  });
+
+  test("a file says what it is, and anything else is turned away", () => {
+    expect(JSON.parse(writePack([song])).format).toBe(PACK_FORMAT);
+    expect(readPack("not json")).toEqual({ error: "notJson" });
+    expect(readPack("[]")).toEqual({ error: "notPack" });
+    expect(readPack("null")).toEqual({ error: "notPack" });
+    expect(readPack(JSON.stringify({ routines: [song] }))).toEqual({ error: "notPack" });
+    expect(readPack(JSON.stringify({ format: "someone-else/1", routines: [song] }))).toEqual({ error: "notPack" });
+    expect(readPack(JSON.stringify({ format: "guitauri-routines/2", routines: [song] }))).toEqual({ error: "newer" });
+    expect(readPack(JSON.stringify({ format: PACK_FORMAT, routines: [] }))).toEqual({ error: "empty" });
+    expect(readPack(JSON.stringify({ format: PACK_FORMAT }))).toEqual({ error: "empty" });
+    expect(readPack(" ".repeat(MAX_PACK_SIZE + 1))).toEqual({ error: "tooLarge" });
+  });
+
+  test("a file brings in nothing but what a routine is made of", () => {
+    const text = JSON.stringify({
+      format: PACK_FORMAT,
+      active: "evil",
+      routines: [
+        {
+          id: "evil",
+          name: "<img src=x onerror=alert(1)>",
+          onload: "alert(1)",
+          references: [{ label: "Click me", url: "javascript:alert(1)" }],
+          items: [
+            { kind: "timed", title: "<script>alert(1)</script>", html: "<b>x</b>", minutes: 1e9, bpm: -5 },
+            { kind: "run", command: "rm -rf" },
+          ],
+        },
+      ],
+    });
+    const read = readPack(text);
+    if ("error" in read) {
+      throw new Error(read.error);
+    }
+    const [routine] = read.routines;
+    expect(Object.keys(routine).sort()).toEqual(["id", "items", "name", "references"]);
+    expect(routine.references).toEqual([]);
+    expect(routine.items).toHaveLength(1);
+    expect(Object.keys(routine.items[0]).sort()).toEqual(["bpm", "id", "kind", "minutes", "note", "references", "title"]);
+    expect(routine.items[0]).toMatchObject({ minutes: 120, bpm: 30 });
+    // Markup is kept as the text it is; the screens show text as text.
+    expect(routine.name).toBe("<img src=x onerror=alert(1)>");
+    expect(routine.id).not.toBe("evil");
+  });
+
+  test("an item finds its score by name once the score is in the library", () => {
+    const all = { routines: [song], active: null };
+    expect(relinkScores(all, [])).toBe(all);
+    expect(relinkScores(all, [{ id: "file:other", name: "another.gp" }])).toBe(all);
+    const linked = relinkScores(all, [
+      { id: "file:other", name: "another.gp" },
+      { id: "file:there", name: "two-chords.gp" },
+    ]);
+    expect(linked.routines[0].items[0]).toMatchObject({ piece: "file:there", pieceName: "two-chords.gp" });
+    expect(linked.routines[0].items[1]).toBe(song.items[1]);
+    // What is found stays where it points, even with a namesake about.
+    const scores = [
+      { id: "file:namesake", name: "two-chords.gp" },
+      { id: "file:there", name: "two-chords.gp" },
+    ];
+    expect(relinkScores(linked, scores)).toBe(linked);
+  });
+
+  test("the example in the README is read as it stands", () => {
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    const example = readme.match(/```json\s([^`]*guitauri-routines[^`]*)```/)?.[1] ?? "";
+    const read = readPack(example);
+    if ("error" in read) {
+      throw new Error(read.error);
+    }
+    const [routine] = read.routines;
+    expect(routine.name).toBe("Week one");
+    expect(routine.references).toHaveLength(1);
+    expect(routine.items.map((item) => item.kind)).toEqual(["changes", "piece", "timed"]);
+    expect(routine.items[2].references).toEqual([
+      { label: "The book", url: null, at: "p. 42" },
+      { label: "Video", url: "https://example.com/v", at: "1:20" },
+    ]);
+    // Nothing in the example had to be put right: what it says is what was read.
+    expect(routine).toMatchObject(JSON.parse(example).routines[0]);
+  });
+
+  test("the file is named after the routine, in a way every system takes", () => {
+    expect(packFileName(song)).toBe("Week two.guitauri.json");
+    expect(packFileName({ ...song, name: 'a/b\\c:d*e?f"g<h>i|j' })).toBe("a b c d e f g h i j.guitauri.json");
+    expect(packFileName({ ...song, name: "" })).toBe("routine.guitauri.json");
   });
 });
 

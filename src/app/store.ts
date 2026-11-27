@@ -8,6 +8,7 @@ import {
   loadRoutines,
   MAX_ROUTINES,
   newId,
+  relinkScores,
   type Routine,
   type RoutineItem,
   type Routines,
@@ -52,6 +53,8 @@ export async function refreshFiles(): Promise<void> {
     // Without a database there are only the built-in exercises.
     files.value = [];
   }
+  // A score that was waited for may have come.
+  keep(routines.value);
 }
 
 /** How the player has set the practice screen up. Bars count from zero. */
@@ -130,9 +133,16 @@ export function practiseChanges(setup: Partial<ChangesChoice> = {}): void {
 /** The routines the player has put together. */
 export const routines = signal<Routines>(loadRoutines());
 
+/**
+ * Keeps the routines, with every item that waits for a score pointed at the
+ * score once it is in the library.
+ */
 function keep(next: Routines): void {
-  routines.value = next;
-  saveRoutines(next);
+  const linked = relinkScores(next, files.value);
+  if (linked !== routines.value) {
+    routines.value = linked;
+    saveRoutines(linked);
+  }
 }
 
 /** The routine that the day is planned from, or null for the app's own plan. */
@@ -154,6 +164,19 @@ export function addRoutine(name: string, items: RoutineItem[] = []): Routine | n
   const routine: Routine = { id: newId(), name, references: [], items };
   keep({ routines: [...routines.value.routines, routine], active: routine.id });
   return routine;
+}
+
+/**
+ * Takes in routines read from a file and plans the day from the first.
+ * Returns false, and takes none, when there is no room for all of them.
+ */
+export function importRoutines(read: readonly Routine[]): boolean {
+  const all = routines.value.routines;
+  if (read.length === 0 || all.length + read.length > MAX_ROUTINES) {
+    return false;
+  }
+  keep({ routines: [...all, ...read], active: read[0].id });
+  return true;
 }
 
 export function changeRoutine(id: string, patch: Partial<Omit<Routine, "id">>): void {

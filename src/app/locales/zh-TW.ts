@@ -132,6 +132,7 @@ export const zhTW: Messages = {
   "today.automatic": "依練習紀錄自動排定",
   "today.editRoutine": "編輯菜單",
   "today.newRoutine": "新增菜單",
+  "today.importRoutine": "匯入菜單",
   "today.emptyRoutine": "這份菜單還是空的，按「編輯菜單」加入要練的項目。",
 
   "plan.warmUp": "等待模式 · 暖身",
@@ -211,8 +212,10 @@ export const zhTW: Messages = {
   "routine.unnamed": "未命名的菜單",
   "routine.untitled": "未命名的練習",
   "routine.missingPiece": "已不在曲庫裡的樂譜",
+  "routine.missingNamed": "{name}（不在曲庫裡）",
   "routine.notFound": "這份菜單已經不存在。",
   "routine.done": "完成",
+  "routine.export": "匯出成檔案",
   "routine.name": "名稱",
   "routine.planFromThis": "用這份菜單排今日計畫",
   "routine.activeNote": "今日計畫目前用的就是這份菜單。",
@@ -265,6 +268,14 @@ export const zhTW: Messages = {
   "timer.back": "回到今日",
   "timer.today": "今天這個項目已練 {time}",
   "timer.notFound": "這個項目已經不在任何菜單裡。",
+
+  "pack.imported": "已匯入：{names}",
+  "pack.tooLarge": "檔案太大，不是菜單檔。",
+  "pack.notJson": "讀不出這個檔案。",
+  "pack.notPack": "這不是 Guitauri 匯出的菜單檔。",
+  "pack.newer": "這個檔案是較新版的 Guitauri 匯出的，請先更新 app。",
+  "pack.empty": "檔案裡沒有菜單。",
+  "pack.full": "最多保留 {count} 份菜單，請先刪除一份。",
 
   "setup.title": "輸入與校正",
   "setup.intro": "換了麥克風、錄音介面或耳機之後，照順序做一次。",

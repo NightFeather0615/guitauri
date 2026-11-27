@@ -29,6 +29,8 @@ export interface PracticeSetup {
   strict?: boolean;
   /** Timed practice: the item of the routine that the time goes to. */
   item?: string;
+  /** A score: what it was called, to name it while it is missing. */
+  scoreName?: string;
 }
 
 /** A plan entry before it is known whether it was practised today. */
@@ -210,7 +212,7 @@ function planItem(item: RoutineItem, before: readonly PracticeRecord[]): Planned
       mode === "wait"
         ? { key: "plan.wait" }
         : { key: loop ? "plan.tempoFrom" : "plan.tempoOnce", params: { speed } };
-    return { ...kept, source: item.piece, mode, speed, loop, detail };
+    return { ...kept, source: item.piece, scoreName: item.pieceName, mode, speed, loop, detail };
   }
   if (item.kind === "changes") {
     const source = changesSource(item.chords);
@@ -267,6 +269,7 @@ export function itemsFromPlan(plan: readonly PlanItem[]): RoutineItem[] {
         ...base,
         kind: "piece",
         piece: entry.source,
+        pieceName: entry.scoreName ?? "",
         mode: entry.mode,
         speed: entry.speed,
         loop: entry.loop,

@@ -215,6 +215,79 @@ another score is chosen for it.
 *Planned from* on the Today screen switches between the routines and the plan
 the app makes. An item is ticked off once it was practised that day.
 
+### Routines as files
+
+*Export as a file* in a routine saves it as `<name>.guitauri.json`, and
+*Import routine* on the Today screen reads such a file. That is how a routine
+gets from the desktop app to a browser, to another device or to another
+player.
+
+The file is plain data, marked `"format": "guitauri-routines/1"`:
+
+```json
+{
+  "format": "guitauri-routines/1",
+  "routines": [
+    {
+      "name": "Week one",
+      "references": [
+        { "label": "Lesson 3", "url": "https://example.com/lessons/3" }
+      ],
+      "items": [
+        {
+          "kind": "changes",
+          "chords": ["A", "D"],
+          "seconds": 60,
+          "strict": false,
+          "minutes": 2
+        },
+        {
+          "kind": "piece",
+          "piece": "c-major-scale",
+          "mode": "tempo",
+          "speed": 70,
+          "loop": true,
+          "minutes": 5
+        },
+        {
+          "kind": "timed",
+          "title": "Strum along with a song",
+          "minutes": 10,
+          "bpm": 80,
+          "note": "Down strums only.",
+          "references": [
+            { "label": "The book", "at": "p. 42" },
+            { "label": "Video", "url": "https://example.com/v", "at": "1:20" }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+A file may come from anyone, so reading one is strict:
+
+*   Only the fields above are taken, each checked: text is cut to a bounded
+    length, numbers are brought into range, and an item of an unknown kind or
+    with a chord the app does not know is left out.
+*   A reference whose address does not begin with `http://` or `https://` is
+    dropped.
+*   Text is shown as text. Markup in a name stays the characters it is.
+*   A file of more than a million characters is not read, and a file marked
+    with a later format is turned away with the advice to update.
+*   Everything read gets new ids, so an imported routine never replaces one
+    that is there, and reading the same file twice gives two routines.
+
+A file carries no scores. An item for an imported score is written with the
+score's file name (`pieceName`); where the file is read, the item stays
+without its score until a score of that name is in the library, and finds it
+then. Built-in exercises are named by their ids, which are the same
+everywhere.
+
+The app comes without routines. One that follows a course points to its
+lessons and holds none of them, and is for the player to put together.
+
 ## Tempo mode
 
 Every note has its time. The right note within the tolerance around that time
@@ -332,6 +405,7 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     *   `routine.ts`: routines, and the check that everything read back
         into one goes through: text of bounded length, numbers in range,
         links to the web only.
+    *   `pack.ts`: routines as files.
     *   `today.ts`: the plan for the day, made from the history or taken from
         a routine.
     *   `library.ts`: the pieces, and imported scores in IndexedDB.
@@ -392,6 +466,7 @@ at least 6 dB below the level gate, or room noise is taken for sound.
 *   With loose judging a strum that is neither of the two chords can count.
 *   Timed practice is not listened to: the app takes the player's word for
     the time.
+*   A routine file carries no scores; they have to be imported on their own.
 *   Fast passages, eighth notes from about 120 beats a minute, lose notes
     while other strings ring.
 *   A pluck drowned by louder ringing strings, with no attack to be heard, is

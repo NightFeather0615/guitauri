@@ -15,10 +15,16 @@ export function pieceKnown(id: string): boolean {
   return findPiece(id) !== undefined;
 }
 
-/** What a piece of the library is called, or that it is no longer there. */
-export function pieceName(id: string): string {
+/**
+ * What a piece of the library is called, or that it is not there, by the
+ * name it had if that is known.
+ */
+export function pieceName(id: string, stored = ""): string {
   const known = findPiece(id);
-  return known === undefined ? t("routine.missingPiece") : nameOf(known.id, known.name);
+  if (known !== undefined) {
+    return nameOf(known.id, known.name);
+  }
+  return stored === "" ? t("routine.missingPiece") : t("routine.missingNamed", { name: stored });
 }
 
 /** What an item is called: by the player, or after what is practised. */
@@ -27,7 +33,7 @@ export function itemName(item: RoutineItem): string {
     return item.title;
   }
   if (item.kind === "piece") {
-    return pieceName(item.piece);
+    return pieceName(item.piece, item.pieceName);
   }
   return item.kind === "changes" ? item.chords.join(" ↔ ") : t("routine.untitled");
 }

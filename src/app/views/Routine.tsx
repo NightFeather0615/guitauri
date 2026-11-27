@@ -1,8 +1,10 @@
 import { useSignal } from "@preact/signals";
 import { CHORDS } from "../../chords";
+import { download } from "../download";
 import { history } from "../engine";
 import { say, t } from "../i18n";
 import { EXERCISE_PIECES, nameOf } from "../library";
+import { packFileName, writePack } from "../pack";
 import {
   completeUrl,
   MAX_ITEMS,
@@ -195,9 +197,13 @@ function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: Rout
             <select
               id={`${id}-piece`}
               value={item.piece}
-              onChange={(event) => onChange({ ...item, piece: event.currentTarget.value })}
+              onChange={(event) => {
+                const piece = event.currentTarget.value;
+                const pieceName = files.value.find((file) => file.id === piece)?.name ?? "";
+                onChange({ ...item, piece, pieceName });
+              }}
             >
-              {!pieceKnown(item.piece) && <option value={item.piece}>{t("routine.missingPiece")}</option>}
+              {!pieceKnown(item.piece) && <option value={item.piece}>{itemName({ ...item, title: "" })}</option>}
               <optgroup label={t("library.basics")}>
                 {EXERCISE_PIECES.map((piece) => (
                   <option key={piece.id} value={piece.id}>
@@ -386,6 +392,14 @@ function Editor({ routine }: { routine: RoutineData }) {
           </div>
           <h1>{routine.name === "" ? t("routine.unnamed") : routine.name}</h1>
         </div>
+        <button
+          type="button"
+          id="routine-export"
+          class="button"
+          onClick={() => download(new Blob([writePack([routine])], { type: "application/json" }), packFileName(routine))}
+        >
+          {t("routine.export")}
+        </button>
         <a class="button primary" id="routine-done" href={hrefTo("today")}>
           {t("routine.done")}
         </a>

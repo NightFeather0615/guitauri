@@ -1,3 +1,5 @@
+import { useSignal } from "@preact/signals";
+import { useRef } from "preact/hooks";
 import { history, settings } from "../engine";
 import {
   bestChanges,
@@ -9,12 +11,15 @@ import {
   weakBars,
   weekMinutes,
 } from "../history";
-import { locale, say, t } from "../i18n";
+import { locale, type Message, say, t } from "../i18n";
 import { nameOf } from "../library";
+import { MAX_PACK_SIZE, readPack } from "../pack";
+import { MAX_ROUTINES } from "../routine";
 import {
   activeRoutine,
   addRoutine,
   hrefTo,
+  importRoutines,
   planFrom,
   practise,
   practiseChanges,
@@ -37,7 +42,7 @@ function planName(item: PlanItem): string {
   if (item.chords !== undefined) {
     return item.chords.join(" ↔ ");
   }
-  return item.mode === "timed" ? t("routine.untitled") : pieceName(item.source);
+  return item.mode === "timed" ? t("routine.untitled") : pieceName(item.source, item.scoreName);
 }
 
 /** Whether there is anything to open for an entry of the plan. */
@@ -104,10 +109,31 @@ export function Today() {
   const all = routines.value.routines;
   const routine = activeRoutine();
   const plan = routine === null ? planToday(records, now) : planFromRoutine(routine, records, now);
+  const picker = useRef<HTMLInputElement>(null);
+  /** What came of adding or importing a routine, and whether it went wrong. */
+  const notice = useSignal<{ message: Message; failed: boolean } | null>(null);
+  const full: Message = { key: "pack.full", params: { count: MAX_ROUTINES } };
   const create = () => {
     const made = addRoutine("");
-    if (made !== null) {
+    if (made === null) {
+      notice.value = { message: full, failed: true };
+    } else {
       location.hash = hrefTo("routine", made.id);
+    }
+  };
+  const importFile = async (file: File | undefined) => {
+    if (file === undefined) {
+      return;
+    }
+    // The size is looked at before the file is, so that a huge one is never read.
+    const read = file.size > MAX_PACK_SIZE ? { error: "tooLarge" as const } : readPack(await file.text());
+    if ("error" in read) {
+      notice.value = { message: { key: `pack.${read.error}` }, failed: true };
+    } else if (!importRoutines(read.routines)) {
+      notice.value = { message: full, failed: true };
+    } else {
+      const names = read.routines.map((one) => (one.name === "" ? t("routine.unnamed") : one.name)).join(", ");
+      notice.value = { message: { key: "pack.imported", params: { names } }, failed: false };
     }
   };
   const next = plan.findIndex((item) => !item.done);
@@ -183,7 +209,31 @@ export function Today() {
             <button type="button" id="new-routine" class="button" onClick={create}>
               {t("today.newRoutine")}
             </button>
+            <button type="button" class="button" onClick={() => picker.current?.click()}>
+              {t("today.importRoutine")}
+            </button>
+            <input
+              ref={picker}
+              id="import-routine"
+              type="file"
+              hidden
+              accept=".json,application/json"
+              onChange={(event) => {
+                void importFile(event.currentTarget.files?.[0]);
+                event.currentTarget.value = "";
+              }}
+            />
           </div>
+          {notice.value !== null && (
+            <div
+              id="routine-notice"
+              class={notice.value.failed ? "message" : "small good"}
+              role={notice.value.failed ? "alert" : "status"}
+              style={{ marginTop: "12px" }}
+            >
+              {say(notice.value.message)}
+            </div>
+          )}
           {routine !== null && routine.references.length > 0 && (
             <div class="stack" style={{ gap: "6px", marginTop: "14px" }}>
               <div class="small muted">{t("routine.lessons")}</div>

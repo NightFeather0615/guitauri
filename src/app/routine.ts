@@ -44,6 +44,12 @@ export interface PieceItem extends ItemBase {
   kind: "piece";
   /** The id of the piece in the library. */
   piece: string;
+  /**
+   * What an imported score was called, or empty for a built-in exercise.
+   * The id of a score means nothing on another device; by its name the
+   * score is found again there, and can be named while it is missing.
+   */
+  pieceName: string;
   mode: "wait" | "tempo";
   /** Tempo mode: the speed to begin at, in percent, and whether to loop. */
   speed: number;
@@ -202,6 +208,7 @@ function readItem(value: unknown, taken: Set<string>): RoutineItem | null {
       ...base(5),
       kind: "piece",
       piece,
+      pieceName: text(fields.pieceName, 200),
       mode: fields.mode === "tempo" ? "tempo" : "wait",
       speed: whole(fields.speed, 20, 200, 100),
       loop: fields.loop === true,
@@ -270,7 +277,7 @@ export function readRoutines(stored: unknown): Routines {
 export function newItem(kind: RoutineItem["kind"], piece: string): RoutineItem {
   const base = { id: newId(), title: "", note: "", references: [] };
   if (kind === "piece") {
-    return { ...base, kind, minutes: 5, piece, mode: "wait", speed: 100, loop: true };
+    return { ...base, kind, minutes: 5, piece, pieceName: "", mode: "wait", speed: 100, loop: true };
   }
   if (kind === "changes") {
     return { ...base, kind, minutes: 2, chords: ["A", "D"], seconds: 60, strict: false };
@@ -290,6 +297,30 @@ export function findItem(
     }
   }
   return null;
+}
+
+/**
+ * The routines with every item for a score that is not in the library
+ * pointed at the score of the same name, if there is one. Returns what it
+ * was given when nothing changes.
+ */
+export function relinkScores(all: Routines, scores: readonly { id: string; name: string }[]): Routines {
+  let changed = false;
+  const routines = all.routines.map((routine) => ({
+    ...routine,
+    items: routine.items.map((item) => {
+      if (item.kind !== "piece" || item.pieceName === "" || scores.some((score) => score.id === item.piece)) {
+        return item;
+      }
+      const found = scores.find((score) => score.name === item.pieceName);
+      if (found === undefined) {
+        return item;
+      }
+      changed = true;
+      return { ...item, piece: found.id };
+    }),
+  }));
+  return changed ? { ...all, routines } : all;
 }
 
 const KEY = "guitauri.routines";

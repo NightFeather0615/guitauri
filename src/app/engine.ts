@@ -18,6 +18,7 @@ import type { MatchKind } from "../dsp/verifier";
 import { measureLatency, Metronome, playClick } from "../metronome";
 import { DEFAULT_SPEED_RULE, nextSpeed, type PassPlan, planPass, summarize } from "../plan";
 import { type BarInfo, barsOf, extractSteps, type Step } from "../score";
+import { download } from "./download";
 import {
   changesSource,
   loadHistory,
@@ -1236,13 +1237,6 @@ function buildReport(recorded: Take, note: string) {
   };
 }
 
-function download(blob: Blob, name: string): void {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-}
 
 /**
  * Downloads the session's audio and its description under one name, made of

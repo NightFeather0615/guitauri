@@ -135,6 +135,7 @@ export const en = {
   "today.automatic": "My practice record",
   "today.editRoutine": "Edit routine",
   "today.newRoutine": "New routine",
+  "today.importRoutine": "Import routine",
   "today.emptyRoutine":
     "This routine has nothing in it yet. Edit it to add what you want to practise.",
 
@@ -216,8 +217,10 @@ export const en = {
   "routine.unnamed": "Untitled routine",
   "routine.untitled": "Untitled practice",
   "routine.missingPiece": "A score that is no longer in the library",
+  "routine.missingNamed": "{name} (not in the library)",
   "routine.notFound": "This routine is no longer there.",
   "routine.done": "Done",
+  "routine.export": "Export as a file",
   "routine.name": "Name",
   "routine.planFromThis": "Plan my days from this",
   "routine.activeNote": "Today's plan is this routine.",
@@ -271,6 +274,14 @@ export const en = {
   "timer.back": "Back to today",
   "timer.today": "{time} on this today",
   "timer.notFound": "This item is no longer in any routine.",
+
+  "pack.imported": "Imported: {names}",
+  "pack.tooLarge": "The file is too large to be a routine.",
+  "pack.notJson": "The file cannot be read.",
+  "pack.notPack": "This is not a routine exported from Guitauri.",
+  "pack.newer": "This file was made by a newer version of Guitauri. Update the app to read it.",
+  "pack.empty": "The file holds no routine.",
+  "pack.full": "No more than {count} routines are kept. Delete one first.",
 
   "setup.title": "Input and calibration",
   "setup.intro": "Go through this once after changing microphone, interface or headphones.",
