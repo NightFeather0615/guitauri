@@ -83,7 +83,8 @@ const FOREIGN_FLOOR = 100;
  */
 const FOREIGN_RISE = 1.3;
 
-function frequencyOf(pitch: number): number {
+/** Frequency in Hz of a MIDI note. */
+export function frequencyOf(pitch: number): number {
   return 440 * 2 ** ((pitch - 69) / 12);
 }
 
@@ -96,7 +97,7 @@ function toleranceAt(frequency: number, binHz: number): number {
 }
 
 /** Tells whether `frequency` is a partial of a note at `fundamental`. */
-function isPartialOf(
+export function isPartialOf(
   frequency: number,
   fundamental: number,
   binHz: number,
@@ -180,13 +181,13 @@ function findPeak(
 }
 
 /** Largest amplitude among the peaks at `frequency`, or 0. */
-function peakAt(peaks: SpectralPeaks, frequency: number): number {
+export function peakAt(peaks: SpectralPeaks, frequency: number): number {
   const index = findPeak(peaks, frequency);
   return index < 0 ? 0 : peaks.amplitudes[index];
 }
 
 /** Largest amplitude among the peaks of `before` at `frequency`, or 0. */
-function levelBefore(
+export function levelBefore(
   before: PeakSnapshot | null,
   frequency: number,
   binHz: number,
@@ -364,7 +365,7 @@ const ATTACK_WINDOW = 0.6;
  * For the same reason the notes are measured against the loudest peak since
  * the strum settled, not against the loudest one left.
  */
-const CHORD_WINDOW = 0.5;
+export const CHORD_WINDOW = 0.5;
 
 /** Harmonics of a note that are looked for in the spectrum. */
 const COMB_HARMONICS = 6;
@@ -389,7 +390,7 @@ const LOUDNESS_HALF_LIFE = 5;
  * finger landing on a string sounds the note as well, sometimes with a slap
  * that passes for an attack, but far more quietly than a pluck.
  */
-const PLUCK_SHARE = 0.2;
+export const PLUCK_SHARE = 0.2;
 
 /**
  * How strong a partial of a lower note must be, relative to the expected

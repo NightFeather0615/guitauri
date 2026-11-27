@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { Analyzer } from "../src/dsp/analyzer";
+import { ChangeCounter } from "../src/dsp/changes";
 import { midiToName } from "../src/dsp/notes";
 import { WaitModeSession } from "../src/dsp/session";
 import { TempoSession, type TimedTarget } from "../src/dsp/tempo";
@@ -470,5 +471,54 @@ withRecordings.each(CHORDS)("$name", ({ file, sounds }) => {
     );
     const played = shapes.filter((shape) => same(pitchesOf(SHAPES[shape]), sound.pitches));
     expect(accepted).toEqual(sound.good === false ? [] : played);
+  });
+});
+
+// Telling two chords apart, as counting chord changes does. Whichever other
+// chord a strum is paired with, it is heard as the chord it is. A strum with
+// a dead or a wrong string may go unheard, but is not taken for the other
+// chord either.
+withRecordings.each(CHORDS)("$name", ({ file, sounds }) => {
+  const shapes = Object.keys(SHAPES);
+
+  test("each strum is told from every other chord", { timeout: 120000 }, () => {
+    const { sampleRate, samples } = load(file);
+    const mistaken: string[] = [];
+    sounds.forEach((sound, n) => {
+      const played = shapes.find((shape) => same(pitchesOf(SHAPES[shape]), sound.pitches));
+      if (played === undefined) {
+        return;
+      }
+      const others = shapes.filter((shape) => shape !== played);
+      const counters = others.map(
+        (other) =>
+          new ChangeCounter(
+            { pitches: sound.pitches },
+            { pitches: pitchesOf(SHAPES[other]) },
+            DEFAULT_VERIFIER_OPTIONS,
+          ),
+      );
+      const analyzer = new Analyzer(sampleRate);
+      const hop = analyzer.hopSize;
+      const first = Math.max(0, Math.round(((sound.at - 2) * sampleRate) / hop) * hop);
+      const next = sounds[n + 1]?.at ?? Infinity;
+      const last = Math.min(samples.length, Math.min(sound.at + 0.9, next) * sampleRate);
+      for (let i = first; i + hop <= last; i += hop) {
+        const frame = analyzer.push(samples.subarray(i, i + hop));
+        const timed = { ...frame, time: frame.time + first / sampleRate };
+        for (const counter of counters) {
+          counter.push(timed);
+        }
+      }
+      counters.forEach((counter, i) => {
+        const heard = counter.events.filter((event) => event.strum > sound.at - 0.08);
+        const right = heard.every((event) => event.chord === 0);
+        if (!right || (sound.good !== false && heard.length === 0)) {
+          const as = heard.length === 0 ? "nothing" : heard.map((event) => event.chord).join("");
+          mistaken.push(`${played} at ${sound.at} s against ${others[i]}: heard as ${as}`);
+        }
+      });
+    });
+    expect(mistaken).toEqual([]);
   });
 });
