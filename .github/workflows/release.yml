@@ -56,7 +56,7 @@ jobs:
           for file in package.json src-tauri/tauri.conf.json; do
             check "$file" "$(node -p "require('./$file').version")"
           done
-          check src-tauri/Cargo.toml "$(sed -n 's/^version = "\(.*\)"$//p' src-tauri/Cargo.toml | head -n 1)"
+          check src-tauri/Cargo.toml "$(sed -n 's/^version = "\(.*\)"$/\1/p' src-tauri/Cargo.toml | head -n 1)"
 
       - run: pnpm test
 
