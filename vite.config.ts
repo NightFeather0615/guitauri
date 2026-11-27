@@ -1,6 +1,6 @@
 import { alphaTab } from "@coderline/alphatab-vite";
 import basicSsl from "@vitejs/plugin-basic-ssl";
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 
 // Browsers only allow microphone access on localhost or HTTPS. The "lan" mode
 // serves over HTTPS with a self-signed certificate, so that a phone or another
@@ -13,4 +13,7 @@ export default defineConfig(({ mode }) => ({
     // The Rust build writes thousands of files there.
     watch: { ignored: ["**/src-tauri/**"] },
   },
+  // Analysing synthesized audio takes a second or two here, and several
+  // times that on a hosted runner.
+  test: { testTimeout: 60000 },
 }));
