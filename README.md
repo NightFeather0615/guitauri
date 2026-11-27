@@ -1,204 +1,286 @@
 # Guitauri
 
-透過麥克風或錄音介面判斷吉他有沒有彈對譜上的音。從驗證「木吉他加麥克風」
-判定準確度的原型開始，逐步加上練習功能：
+Guitauri listens to a guitar through a microphone or an audio interface and
+judges whether the notes of a score were played. It began as a prototype to find
+out how well an acoustic guitar can be judged through a microphone, and is
+growing practice features on top of that:
 
-*   等待模式：彈對才前進，不計時間。
-*   節拍模式：跟著節拍器照速度彈，判斷每個音有沒有彈對、早了還是晚了。
-    可以只練幾個小節、循環，並在彈得好時自動加速。
-*   調音器與節拍器。
+*   **Wait mode**: the score moves on once a step is played right. Time does not
+    matter.
+*   **Tempo mode**: play along with a metronome. Every note is judged on whether
+    it was right, and on how early or late it came. A range of bars can be
+    looped, and sped up automatically when a pass goes well.
+*   A tuner and a metronome.
 
-## 執行
+It is a web app, packaged for the desktop with [Tauri](https://tauri.app/).
+Scores are rendered and read with [alphaTab](https://alphatab.net/). The
+interface is in Traditional Chinese for now; this document gives the labels as
+they appear on screen, with a translation.
+
+## Running
 
 ```sh
 pnpm install
-pnpm dev        # 本機：http://localhost:5173
-pnpm dev:lan    # 區網或 Tailscale（手機、其他電腦）：HTTPS 加自簽憑證
-pnpm test       # 偵測核心的測試，使用合成訊號
+pnpm dev        # This machine: http://localhost:5173
+pnpm dev:lan    # Other devices on the network: HTTPS, self-signed certificate
+pnpm test       # Tests of the detection core
 ```
 
-瀏覽器只允許 `localhost` 或 HTTPS 的頁面使用麥克風，所以其他裝置要用
-`pnpm dev:lan` 印出的 `https://` 網址，並接受憑證警告。收音的是開啟頁面
-的那台裝置的麥克風。
+Browsers only let pages on `localhost` or HTTPS use the microphone. Other
+devices therefore need the `https://` address that `pnpm dev:lan` prints, and
+have to accept the certificate warning. The microphone that is used is the one
+of the device showing the page.
 
-## 桌面程式
+## Desktop app
 
-用 Tauri 把同一份網頁包成桌面程式，不需要伺服器或 HTTPS。
+Tauri wraps the same web app as a desktop app, which needs neither a server nor
+HTTPS.
 
 ```sh
-pnpm app:dev                        # 開發視窗，改程式會即時更新
-pnpm app:build --bundles nsis       # 產生 Windows 安裝檔
+pnpm app:dev                     # A window that reloads as the code changes
+pnpm app:build --bundles nsis    # The Windows installer
 ```
 
-安裝檔在 `src-tauri/target/release/bundle/nsis/`，免安裝的執行檔是
-`src-tauri/target/release/guitauri.exe`。`src-tauri/` 只負責開視窗與更新，
-所有功能都在網頁端。Android 版尚未建置。
+The installer is written to `src-tauri/target/release/bundle/nsis/`, the bare
+executable to `src-tauri/target/release/guitauri.exe`. The Rust side in
+`src-tauri/` only opens the window and updates the app; everything else lives in
+the web front end. There is no Android build yet.
 
-建置時會替安裝檔簽章，所以要先把私鑰放進環境變數，否則建置會失敗：
+A build signs the installer, so the private key has to be in the environment, or
+the build fails:
 
 ```sh
 export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/guitauri.key)"
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 ```
 
-### 更新
+### Updates
 
-桌面程式啟動時會向 GitHub Releases 查詢有沒有新版，有的話標題旁的按鈕會
-變成「更新到 x.y.z 並重新啟動」；按下後下載安裝檔、驗證簽章、安裝並重開。
-也可以隨時按「檢查更新」。瀏覽器版沒有這個按鈕，重新整理就是最新版。
+On startup the desktop app asks GitHub Releases for a newer version. When there
+is one, the button next to the title turns into 「更新到 x.y.z 並重新啟動」
+(update to x.y.z and restart). Pressing it downloads the installer, verifies its
+signature, installs it and starts the new version. 「檢查更新」 (check for
+updates) asks again at any time. The browser version has no such button:
+reloading the page is the update.
 
-發佈新版：
+To release a version:
 
-1.  把 `src-tauri/tauri.conf.json` 與 `package.json` 的 `version` 改成新版號，
-    提交。程式的版本以前者為準。
-1.  打上同名的標籤並推送：`git tag v0.2.0 && git push origin main v0.2.0`。
-1.  GitHub Actions（`.github/workflows/release.yml`）會跑測試、建置 Windows
-    安裝檔、簽章，並發佈成 release，連同 updater 讀取的 `latest.json`。
+1.  Set the new version in `src-tauri/tauri.conf.json`, `package.json` and
+    `src-tauri/Cargo.toml`, and commit. The first of them is what the app goes
+    by.
+1.  Tag the commit with the same version and push both:
+    `git tag v0.2.0 && git push origin main v0.2.0`.
+1.  GitHub Actions (`.github/workflows/release.yml`) runs the tests, builds and
+    signs the Windows installer, and publishes it as a release, together with
+    the `latest.json` that the updater reads.
 
-簽章用的私鑰在 `~/.tauri/guitauri.key`，另外存在 repo 的 secret
-`TAURI_SIGNING_PRIVATE_KEY`，不在 repo 裡。已安裝的程式只接受這把金鑰簽的
-更新，所以私鑰遺失就再也無法更新它們，請另外備份。
+The signing key lies in `~/.tauri/guitauri.key` and in the repository secret
+`TAURI_SIGNING_PRIVATE_KEY`, never in the repository itself. Installed copies
+only accept updates signed with this key. If it is lost they can never be
+updated again, so keep a backup.
 
-## 電吉他
+## Electric guitar
 
-把電吉他接到有樂器輸入（Hi-Z）的 USB 錄音介面，在「輸入裝置」選那台
-介面即可，不需要另外的設定：
+Plug the guitar into a USB audio interface with an instrument (Hi-Z) input and
+choose that interface under 「輸入裝置」 (input device). Nothing else needs
+setting up:
 
-*   介面有多個輸入時，程式會自動聽最大聲的那個聲道，並顯示在裝置名稱
-    後面。
-*   音量條變紅並顯示「過載」時，把介面上的輸入增益調低。
-*   程式要聽的是沒有經過效果的乾淨訊號。破音和大量效果會讓和弦判定
-    失準，所以想聽音箱音色時，請讓效果只作用在監聽，不要錄進去。
+*   When the interface has several inputs, the app listens to the loudest
+    channel and shows which one next to the name of the device.
+*   When the level meter turns red and says 「過載」 (overload), turn down the
+    input gain on the interface.
+*   The app has to hear the dry signal. Distortion and heavy effects blur what
+    it judges chords by. To hear an amplifier sound while playing, apply it to
+    the monitoring only, not to what is recorded.
 
-電吉他的判定目前只用合成訊號測過（含 50、60 Hz 的電源哼聲與第 24 格的
-高音），還沒有真實錄音。
+Judging an electric guitar has so far only been tested on synthesized signals,
+including mains hum at 50 and 60 Hz and notes up to the 24th fret. There are no
+real recordings yet.
 
-## 使用方式
+## Using it
 
-1.  按「開始聆聽」，先在「即時偵測」確認音量與音名有反應。
-1.  用「調音器」把六條弦調準。一次只彈一條空弦；選「自動」會自己判斷是
-    哪一條，也可以指定要調的弦。
-1.  選一個內建練習，或載入 Guitar Pro、MusicXML 檔。「小節」可以只選其中
-    一段。
-1.  選模式後按「開始練習」。
-    *   等待模式：照著樂譜上標示的位置彈，判定通過才會前進到下一個音。
-    *   節拍模式：先聽一小節預備拍，再照節拍彈。細節見下一節。
-1.  按「匯出樣本（WAV＋JSON）」。每次練習從按下開始的那一刻起自動錄音，
-    匯出的兩個檔案同名，檔名是練習名稱加開始時間，例如
-    `open-strings_20261127-090544.wav` 與 `.json`。瀏覽器第一次會詢問是否
-    允許下載多個檔案。
-1.  有特別的情況（故意彈錯、中途停手等）就先寫在「備註」，它會存進 JSON。
+1.  Press 「開始聆聽」 (start listening) and check under 「即時偵測」 (live
+    detection) that the level and the note name respond.
+1.  Tune the six strings with the 「調音器」 (tuner). Play one open string at a
+    time. 「自動」 (automatic) works out which string it is; a string can also
+    be chosen by hand.
+1.  Choose a built-in exercise, or load a Guitar Pro or MusicXML file. 「小節」
+    (bars) narrows the practice down to a passage.
+1.  Choose a mode and press 「開始練習」 (start practising).
+    *   Wait mode: play what the score marks. It moves on to the next note once
+        the current one is judged right.
+    *   Tempo mode: after a bar of count-in, play in time. See the next
+        section.
+1.  「匯出樣本（WAV＋JSON）」 (export sample) saves the session. Every session is
+    recorded from the moment it starts. The two files share a name, made of the
+    exercise and the starting time, such as `open-strings_20261127-090544.wav`
+    and `.json`. A browser asks once whether the page may download several
+    files.
+1.  Anything unusual, such as a note played wrong on purpose, can be written
+    into 「備註」 (note) beforehand. It is stored in the JSON.
 
-JSON 裡的 `acceptedAtSeconds` 與 `onsetsSeconds` 都從錄音開頭起算，可以直接
-對照音檔。節拍模式的 JSON 另外記錄每一輪的速度、每個音預期被偵測到的時間
-（`expectedSeconds`）與結果。一段錄音最長保留十分鐘。
+In the JSON, `acceptedAtSeconds` and `onsetsSeconds` count from the beginning
+of the recording, so they can be laid directly over the audio. For tempo mode
+it also holds, for every pass, the speed, the time at which each note was
+expected to be detected (`expectedSeconds`) and the outcome. A recording is
+kept for ten minutes at most.
 
-## 節拍模式
+## Tempo mode
 
-每個音都有它該出現的時間。在那個時間前後「容許誤差」以內彈出正確的音就算
-命中，並顯示早或晚了幾毫秒；音與音靠得比兩倍容許誤差還近時，界線在兩者
-正中間。結果會畫在樂譜上每個音的下方：綠色是準（50 毫秒內），黃色是偏早或
-偏晚，紅色是沒命中。沒命中分兩種：「彈錯」是那段時間有起音但不是預期的
-音，「沒彈到」是根本沒有起音。
+Every note has its time. The right note within the tolerance (「容許誤差」)
+around that time is a hit, shown with how many milliseconds early or late it
+came. Between notes that are closer together than twice the tolerance, the
+boundary lies halfway. The outcome is drawn into the score under each note:
+green for on time (within 50 ms), yellow for early or late, red for a miss.
+There are two kinds of miss: 「彈錯」 (wrong) when there was an attack in the
+window but not of the expected notes, and 「沒彈到」 (not played) when there was
+no attack at all.
 
-*   **速度**是樂譜速度的百分比。整輪用同一個速度，樂譜中途的速度變化不會
-    跟著變。
-*   **循環**會在彈完後接著下一輪，中間隔一小節預備拍。勾選自動加速時，
-    一輪命中九成以上，下一輪就加 5%，到 100% 為止。
-*   **節拍器聲音**關掉時只有預備拍有聲音。節拍器的聲音特地放在 5 kHz
-    以上，起音偵測不聽那個頻段，所以用喇叭播放也不會被當成你彈的音。
-*   **延遲補償**是「節拍器排定發聲」到「準時彈出的音被偵測到」之間的
-    時間，包含喇叭或耳機、麥克風與偵測本身的延遲。沒校正時用瀏覽器回報的
-    數值估計，藍牙耳機尤其會差很多，所以第一次使用請按「校正延遲」：
-    *   用喇叭：保持安靜，讓麥克風聽到八聲嗶聲。
-    *   用耳機：跟著每一聲嗶聲撥同一條弦。這樣量到的數值包含你自己的
-        習慣，例如習慣搶拍的話，之後搶拍就會被當成準。
+*   **Speed** (「速度」) is a percentage of the tempo the score gives. It holds
+    for a whole pass; tempo changes inside the score are not followed.
+*   **Loop** (「循環」) starts the next pass after the last bar, with a bar of
+    count-in in between. With automatic speed-up, a pass that hits nine notes
+    in ten raises the speed of the next one by 5 %, up to 100 %.
+*   With the **metronome sound** (「節拍器聲音」) off, only the count-in
+    clicks. The clicks are deliberately pitched above 5 kHz, where the attack
+    detector does not listen, so through speakers they are not taken for
+    playing.
+*   **Latency** (「延遲補償」) is the time from a click being scheduled to a
+    note played exactly on it being detected. It covers the speakers or
+    headphones, the microphone and the detection itself. Without a
+    measurement, it is estimated from what the browser reports, which can be
+    far off, most of all with Bluetooth headphones. So press 「校正延遲」
+    (measure latency) before the first use:
+    *   Through speakers: stay quiet and let the microphone hear the eight
+        beeps.
+    *   With headphones: pluck one string along with every beep. The result
+        then includes your own habits. If you tend to rush, rushing will count
+        as on time afterwards.
 
-    換了輸出裝置要重新校正。數值存在瀏覽器裡，也可以直接手動修改。
+    Measure again after changing the output device. The value is stored in the
+    browser and can also be typed in.
 
-「請彈」下方的標籤是判定依據的即時數值，綠色代表該項條件成立：
+## How notes are judged
 
-*   單音有三條路徑，任一成立即可，結果表的「判定方式」會標示是哪一條。
-    每一條都要求預期音「剛開始發聲」，因為空弦會持續響好幾秒，光聽到
-    正確的音高不代表有彈。
-    *   「音高」：起音後單音音高正確，且基頻比起音前強。
-    *   「頻譜」：起音後預期音的基頻出現，它的數個泛音明顯高於雜訊並
-        一起變強，同時沒有更低的音可以解釋它。用於其他弦還在響的時候。
-    *   「無起音」：沒有起音，但預期音的數個泛音至少變為兩倍。只用在譜上
-        標了搥弦、勾弦或滑音的音。
-*   一般的音必須有起音，音量也要和前面的音相當。按弦的手指落在還在響的
-    弦上，本身就是一次搥弦，會在真正撥弦之前先發出那個音；不這樣限制的
-    話，音階會在撥弦前就被判定通過。
-*   和弦在刷弦後半秒內檢查三件事：
-    *   每個預期音的基頻都夠強。強度是和刷弦後出現過的最強泛音相比，
-        所以幾乎悶掉的弦不會因為其他弦衰減而過關。
-    *   「非預期能量」的比例夠低。
-    *   沒有單獨一個夠強的「非預期音」。只計算這次刷弦才冒出來的音；
-        上一個和弦還在響的弦、拾音器的電源哼聲都不算。
+The chips under 「請彈」 (play) show the live values behind the judgement.
+Green means that a condition holds.
 
-    標示「無法單獨確認」的音與較低的預期音泛音重疊（例如八度重複音），
-    單一麥克風無法分辨。它沒發聲時抓不到，但換成別的音會被第三項擋下：
-    G 和弦的第一弦沒按而響成空弦 E，或 C 和弦的第二弦沒按而響成 B。
-    某條弦被悶住時，對應的音會顯示紅色。
-*   多刷到的低音弦如果是和弦內的音，不算錯。例如 D 和弦帶到第五弦的
-    空弦 A、C 和弦帶到第六弦的空弦 E。不是和弦內音的低音弦仍然算錯，
-    例如 D 和弦帶到第六弦。
+*   A single note can be accepted in three ways, and the results table says
+    which under 「判定方式」. Each asks for a sign that the note has *just
+    begun*: open strings ring for seconds, so hearing the right pitch does not
+    mean it was played.
+    *   「音高」 (pitch): after an attack, the monophonic pitch is right and
+        its fundamental is louder than before the attack.
+    *   「頻譜」 (spectrum): after an attack, the expected fundamental is
+        there, several of its harmonics stand out of the noise and have grown
+        together, and no lower note explains them. This covers notes played
+        while other strings ring.
+    *   「無起音」 (no attack): without an attack, several harmonics of the
+        expected note at least double. Only for notes that the score marks as
+        a hammer-on, pull-off or slide.
+*   An ordinary note needs an attack, and about the loudness of the notes
+    before it. A fretting finger that lands on a ringing string is a hammer-on
+    in itself and sounds the note before the pluck. Without this rule, a scale
+    would be accepted ahead of the picking hand.
+*   A chord is checked for three things within half a second of the strum:
+    *   The fundamental of every expected note is strong enough. Strength is
+        measured against the strongest partial since the strum, so a string
+        that hardly sounds does not pass once the others have faded.
+    *   The share of energy that no expected note explains is low.
+    *   No single partial of another note stands out. Only partials that the
+        strum brought count; strings still ringing from the chord before and
+        the hum of a pickup do not.
 
-門檻都可以在「判定門檻」即時調整。音量旁的「底噪」是聆聽以來最安靜時的
-音量；它應該比音量門檻低至少 6 dB，否則環境噪音會被當成聲音。
+    Notes marked 「無法單獨確認」 (cannot be confirmed on their own) coincide
+    with an overtone of a lower expected note, such as an octave double. One
+    microphone cannot tell them apart. When such a string is silent, that goes
+    unnoticed, but a different note in its place is caught by the third check:
+    the open first string in a G chord, or the open second string in a C
+    chord.
+*   An extra bass string is let pass when it is a note of the chord: the open
+    A under a D chord, or the open low E under a C chord. Any other extra bass
+    string still fails the chord, such as the low E under a D chord.
 
-## 結構
+All thresholds can be changed while playing under 「判定門檻」 (thresholds).
+「底噪」 (noise floor) next to the level is the quietest level since listening
+began. It should lie at least 6 dB below the level gate, or room noise is taken
+for sound.
 
-*   `src/dsp/`：偵測核心，不依賴瀏覽器，之後可以原樣移植到 Rust。
-    *   `yin.ts`：單音音高（YIN）。
-    *   `tuner.ts`：調音器，取一小段時間內音高的中位數。
-    *   `chroma.ts`：頻譜峰值與音級能量。
-    *   `onset.ts`：起音偵測。
-    *   `verifier.ts`：判斷一幀是否符合預期音，以及何時接受一個步驟。
-    *   `session.ts`：等待模式。
-    *   `tempo.ts`：節拍模式。每個音各有一個判定器，從它的時間之前開始聽，
-        到判定出結果為止。
-*   `src/score.ts`：把 alphaTab 的樂譜轉成依序要彈的步驟，以及每小節的
-    時間。
-*   `src/plan.ts`：把幾個小節排成一輪：每個音與每一拍在第幾秒，以及循環
-    時的加速規則。
-*   `src/metronome.ts`：節拍器的聲音，以及從嗶聲與起音的時間算出延遲。
-*   `src/audio.ts`、`public/capture-worklet.js`：麥克風擷取。每一塊音訊
-    都帶著它在音訊時鐘上的時間，節拍器用同一個時鐘發聲，兩者才能對齊。
-*   `src/update.ts`：桌面程式的更新。
-*   `src/main.ts`：介面。
-*   `src-tauri/`：桌面程式的外殼（Rust）。
-*   `test/`：偵測核心的測試。
-    *   `dsp.test.ts`、`verify.test.ts`、`tempo.test.ts`：合成的撥弦訊號。
-    *   `electric.test.ts`：電吉他直入的情境，同樣是合成訊號。
-    *   `recordings.test.ts`：重播 `test/fixtures/` 裡的真實錄音，每一段都
-        標註了什麼音在什麼時間響起。判定出錯時把匯出的 WAV 與 JSON 加
-        進來並標註，就能固定住修正。錄音檔不在 repo 裡；沒有它們時這些
-        測試會跳過。
-    *   `inspect.test.ts`：列出一段錄音裡每次起音後聽到的音高與頻譜，以及
-        每一步何時通過，用來標註新錄音與追查誤判。用法寫在檔案開頭。
+## Layout
 
-## 已知限制
+*   `src/dsp/`: the detection core. It does not depend on the browser, so it
+    can be ported to Rust as it is.
+    *   `yin.ts`: monophonic pitch (YIN).
+    *   `tuner.ts`: the tuner, which takes the median pitch over a short time.
+    *   `chroma.ts`: spectral peaks and pitch class energy.
+    *   `onset.ts`: attack detection.
+    *   `verifier.ts`: whether a frame shows the expected notes, and when a
+        step is accepted.
+    *   `session.ts`: wait mode.
+    *   `tempo.ts`: tempo mode. Every note has a verifier of its own, which
+        listens from shortly before its time until the note is decided.
+*   `src/score.ts`: turns an alphaTab score into the steps to play, in order,
+    and the timing of each bar.
+*   `src/plan.ts`: lays a range of bars out as a pass, with the time of every
+    note and click, and holds the rule by which a loop speeds up.
+*   `src/metronome.ts`: the clicks, and the latency worked out from the times
+    of clicks and attacks.
+*   `src/audio.ts`, `public/capture-worklet.js`: audio capture. Every block
+    carries its time on the clock of the audio context. The metronome plays on
+    the same clock, which is what lets the two be compared.
+*   `src/update.ts`: updates of the desktop app.
+*   `src/main.ts`: the interface.
+*   `src-tauri/`: the shell of the desktop app (Rust).
+*   `test/`: tests of the detection core.
+    *   `dsp.test.ts`, `verify.test.ts`, `tempo.test.ts`: synthesized plucks.
+    *   `electric.test.ts`: an electric guitar plugged straight in, likewise
+        synthesized.
+    *   `recordings.test.ts`: replays recordings of a real guitar from
+        `test/fixtures/`, each labelled with what sounds when. When something
+        is misjudged, adding the exported WAV and JSON and labelling them pins
+        the fix down. The recordings are not part of the repository; without
+        them these tests are skipped.
+    *   `inspect.test.ts`: prints, for a recording, the pitch and spectrum
+        after every attack and when each step is accepted. It is for labelling
+        new recordings and chasing misjudgements; the file explains its use.
 
-*   真實吉他的驗證只有同一把木吉他的十四段錄音。桌上型 USB 麥克風
-    十二段：空弦、音階、半音階、同音連彈、搥勾弦、開放和弦、和弦轉換三段
-    與只差一指的和弦兩段；手機內建麥克風兩段：空弦與開放和弦。
-*   「非預期音」的上限（0.1）夾在很窄的範圍裡：實測調到 0.07 會開始拒絕
-    彈對的和弦，調到 0.14 會放過沒按第一弦的 G 和弦。
-*   刷弦時手敲到琴身的聲音會讓和弦晚一點才通過（約 0.3 秒），因為要等
-    它從頻譜裡消失。
-*   其他弦還在響的時候，撥弦的起音只比偵測門檻高一點（門檻 0.5，實測
-    常在 0.55 到 0.7），這是目前最薄弱的一環。節拍模式不能重彈，所以更
-    容易受影響：漏掉起音的音會被判成「沒彈到」。
-*   節拍模式還沒有真人照節拍彈的錄音。真實錄音只驗證過「把節拍放在實際
-    彈奏的時間點上，每個音都命中」，延遲校正與早晚的判斷只在合成訊號和
-    模擬麥克風上測過。
-*   節拍模式的時間解析度是一個分析單位，約 11 毫秒。
-*   快速樂句（八分音符在 120 BPM 以上）在其他弦還響著時會漏判。
-*   被較大聲的餘音蓋住、聽不出起音的撥弦會漏判，需要再彈一次。
-*   判定的是音高，不是把位：同一個音在不同弦上彈都算對。
-*   和弦中的八度重複音無法個別確認：那條弦完全沒發聲時仍會通過。
-*   會濾掉低頻的麥克風，可能抓不到和弦裡多彈的低音弦。
-*   頻譜路徑要等起音後約 0.15 秒才判定，快速樂句會跟不上。
-*   搥弦與勾弦要靠樂譜上的標記才會被接受；沒標記的地方一律要撥弦。
-*   反覆記號不會展開，每個小節只走一次。
+## Known limits
+
+*   Real playing has only been verified on fourteen recordings of one acoustic
+    guitar. Twelve through a USB microphone on a desk: open strings, a scale,
+    a chromatic run, repeated notes, hammer-ons and pull-offs, open chords,
+    three takes of chord changes and two of chords a finger apart. Two through
+    the built-in microphone of a phone: open strings and open chords.
+*   The limit on a single foreign partial (0.1) sits in a narrow range. At
+    0.07 it begins to reject chords that were played right; at 0.14 it lets a
+    G chord with an open first string pass.
+*   A hand knocking on the guitar while strumming delays a chord's acceptance
+    to about 0.3 s, until the knock has left the spectrum.
+*   While other strings ring, the attack of a pluck clears the detector's
+    threshold only narrowly (0.55 to 0.7 against a threshold of 0.5). This is
+    the weakest link. Tempo mode suffers most, because nothing can be played
+    again: a note whose attack is lost counts as not played.
+*   Tempo mode has no recordings yet of someone playing in time. Real
+    recordings only confirm that every note is a hit when the beat is laid
+    where the notes were played. Latency measurement and the early or late
+    judgement have only been tested on synthesized signals and a simulated
+    microphone.
+*   Tempo mode resolves time to one analysis hop, about 11 ms.
+*   Fast passages, eighth notes from about 120 beats a minute, lose notes
+    while other strings ring.
+*   A pluck drowned by louder ringing strings, with no attack to be heard, is
+    missed and has to be played again.
+*   What is judged is the pitch, not the position: the same note on another
+    string counts as right.
+*   Octave doubles within a chord cannot be confirmed one by one: a chord
+    still passes when such a string does not sound at all.
+*   A microphone that cuts the bass may hide an extra bass string in a chord.
+*   The spectrum path waits about 0.15 s after an attack, which fast passages
+    outrun.
+*   Hammer-ons and pull-offs are only accepted where the score marks them.
+    Everywhere else a note has to be plucked.
+*   Repeats are not unrolled: every bar is played once.
+
+## Licence
+
+Guitauri is licensed under the [Mozilla Public License 2.0](LICENSE).
