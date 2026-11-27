@@ -47,13 +47,16 @@ jobs:
       - name: Check that the tag matches the version
         shell: bash
         run: |
-          for file in package.json src-tauri/tauri.conf.json; do
-            version="$(node -p "require('./$file').version")"
-            if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-              echo "::error::Tag $GITHUB_REF_NAME does not match version $version in $file"
+          check() {
+            if [ "v$2" != "$GITHUB_REF_NAME" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match version $2 in $1"
               exit 1
             fi
+          }
+          for file in package.json src-tauri/tauri.conf.json; do
+            check "$file" "$(node -p "require('./$file').version")"
           done
+          check src-tauri/Cargo.toml "$(sed -n 's/^version = "\(.*\)"$//p' src-tauri/Cargo.toml | head -n 1)"
 
       - run: pnpm test
 
