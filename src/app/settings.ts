@@ -1,4 +1,5 @@
 import { DEFAULT_VERIFIER_OPTIONS, type VerifierOptions } from "../dsp/verifier";
+import type { Language } from "./i18n";
 
 /** How forgiving the judging is. */
 export type Strictness = "loose" | "standard" | "strict";
@@ -14,6 +15,8 @@ export interface Settings {
   overrides: Partial<VerifierOptions>;
   /** Minutes of practice aimed at per day. */
   dailyGoalMinutes: number;
+  /** The language of the interface. */
+  language: Language;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -22,6 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   strictness: "standard",
   overrides: {},
   dailyGoalMinutes: 20,
+  language: "auto",
 };
 
 /** The thresholds that judging runs on. */

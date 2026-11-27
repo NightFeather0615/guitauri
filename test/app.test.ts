@@ -1,7 +1,12 @@
 /** The parts of the app that do not touch the page: settings, history, plan. */
 import { describe, expect, test } from "vitest";
 import {
+  bestChanges,
   bestSpeed,
+  type ChangesRecord,
+  changesPairs,
+  changesRuns,
+  changesSource,
   minutesOn,
   type PassRecord,
   type SessionRecord,
@@ -9,8 +14,12 @@ import {
   weakBars,
   weekMinutes,
 } from "../src/app/history";
+import { type Language, resolveLocale, translate } from "../src/app/i18n";
+import { en } from "../src/app/locales/en";
+import { zhTW } from "../src/app/locales/zh-TW";
 import { judgingFor } from "../src/app/settings";
-import { planToday } from "../src/app/today";
+import { CHANGE_PAIRS, FLUENT_CHANGES, planToday } from "../src/app/today";
+import { findChord } from "../src/chords";
 import { DEFAULT_VERIFIER_OPTIONS } from "../src/dsp/verifier";
 
 /** Noon on a day of November 2026; the 28th is a Saturday. */
@@ -44,6 +53,26 @@ const session = (
   done: 12,
   retried: 0,
   ...wait,
+});
+
+/** A run of counting changes on a day, played to the end or not. */
+const changes = (
+  chords: [string, string],
+  day: number,
+  count: number,
+  planned = 60,
+  finished = true,
+): ChangesRecord => ({
+  source: changesSource(chords),
+  name: chords.join(" - "),
+  mode: "changes",
+  startedAt: noon(day),
+  seconds: finished ? planned + 3 : 20,
+  chords,
+  count,
+  planned,
+  finished,
+  strict: false,
 });
 
 describe("judging", () => {
@@ -117,6 +146,7 @@ describe("the plan for a day", () => {
       ["open-strings", "wait"],
       ["c-major-scale", "wait"],
       ["low-chromatic", "wait"],
+      ["changes:A+D", "changes"],
     ]);
     expect(plan.every((item) => !item.done)).toBe(true);
   });
@@ -137,6 +167,7 @@ describe("the plan for a day", () => {
       "open-strings",
       "low-chromatic",
       "repeated-notes",
+      "changes:A+D",
     ]);
   });
 
@@ -147,9 +178,100 @@ describe("the plan for a day", () => {
       session("c-major-scale", 28, 6, [pass(95, 15), pass(100, 16)]),
     ];
     const plan = planToday(records, noon(28));
-    expect(plan.map((item) => item.source)).toEqual(["open-strings", "c-major-scale", "low-chromatic"]);
-    expect(plan.map((item) => item.done)).toEqual([true, true, false]);
-    expect(plan[0].result).toBe("完成");
-    expect(plan[1].result).toBe("到 100%");
+    expect(plan.slice(0, 3).map((item) => item.source)).toEqual([
+      "open-strings",
+      "c-major-scale",
+      "low-chromatic",
+    ]);
+    expect(plan.map((item) => item.done)).toEqual([true, true, false, false]);
+    expect(plan[0].result).toEqual({ key: "plan.done" });
+    expect(plan[1].result).toEqual({ key: "plan.reached", params: { speed: 100 } });
+  });
+
+  test("changes are counted with the first pair that is not fluent yet", () => {
+    const records = [
+      changes(["A", "D"], 25, 28),
+      changes(["D", "A"], 26, FLUENT_CHANGES),
+      changes(["D", "E"], 27, 18),
+    ];
+    const item = planToday(records, noon(28)).at(-1);
+    expect(item).toMatchObject({ source: "changes:D+E", mode: "changes", chords: ["D", "E"], seconds: 60 });
+    expect(item?.detail).toEqual({ key: "plan.changesBeat", params: { seconds: 60, rate: 18 } });
+  });
+
+  test("with every pair fluent, the slowest one is taken up again", () => {
+    const records = CHANGE_PAIRS.map((chords, i) =>
+      changes(chords, 20, FLUENT_CHANGES + (i === 4 ? 1 : 10)),
+    );
+    expect(planToday(records, noon(28)).at(-1)?.chords).toEqual(CHANGE_PAIRS[4]);
+  });
+
+  test("a run today ticks the changes off with its rate", () => {
+    const records = [changes(["A", "D"], 28, 12, 30), changes(["A", "D"], 28, 9, 60, false)];
+    const item = planToday(records, noon(28)).at(-1);
+    expect(item?.done).toBe(true);
+    expect(item?.result).toEqual({ key: "plan.changes", params: { rate: 24 } });
+  });
+
+  test("the pairs of the plan are built-in chords", () => {
+    for (const pair of CHANGE_PAIRS) {
+      expect(pair.map((name) => findChord(name)?.name)).toEqual(pair);
+    }
+  });
+});
+
+describe("chord changes in the history", () => {
+  const records = [
+    changes(["A", "D"], 24, 20),
+    changes(["D", "A"], 25, 31),
+    changes(["A", "D"], 26, 40, 60, false),
+    changes(["A", "D"], 27, 17, 30),
+    changes(["G", "C"], 26, 12),
+    session("open-strings", 27, 8),
+  ];
+
+  test("a pair is the same whichever chord was chosen first", () => {
+    expect(changesSource(["D", "A"])).toBe(changesSource(["A", "D"]));
+    expect(changesRuns(records, changesSource(["A", "D"])).map((run) => run.count)).toEqual([20, 31, 17]);
+  });
+
+  test("the best is in changes a minute, and only of runs played to the end", () => {
+    // Seventeen in half a minute beats thirty-one in a whole one.
+    expect(bestChanges(records, changesSource(["A", "D"]))).toBe(34);
+    expect(bestChanges(records, changesSource(["E", "Am"]))).toBeNull();
+  });
+
+  test("pairs are listed with the latest first", () => {
+    expect(changesPairs(records).map((run) => run.chords)).toEqual([
+      ["A", "D"],
+      ["G", "C"],
+    ]);
+  });
+
+  test("runs count towards the minutes of a day like any practice", () => {
+    expect(minutesOn(records, noon(27))).toBeCloseTo(8 + 33 / 60);
+  });
+});
+
+describe("the words of the interface", () => {
+  const braces = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
+
+  test("every message fills in the same things in every language", () => {
+    for (const key of Object.keys(en) as (keyof typeof en)[]) {
+      expect(braces(zhTW[key]), key).toEqual(braces(en[key]));
+    }
+  });
+
+  test("what is given is filled in, and what is not is left to be seen", () => {
+    expect(translate("en", "practice.bar", { bar: 3 })).toBe("Bar 3");
+    expect(translate("en", "practice.bar")).toBe("Bar {bar}");
+  });
+
+  test("the language follows the system unless one is set", () => {
+    const resolve = (language: Language, ...preferred: string[]) => resolveLocale(language, preferred);
+    expect(resolve("auto", "zh-TW", "en-US")).toBe("zh-TW");
+    expect(resolve("auto", "fr-FR", "en-GB")).toBe("en");
+    expect(resolve("auto", "de-DE")).toBe("en");
+    expect(resolve("en", "zh-TW")).toBe("en");
   });
 });

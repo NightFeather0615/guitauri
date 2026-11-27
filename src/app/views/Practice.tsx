@@ -1,21 +1,17 @@
 import * as alphaTab from "@coderline/alphatab";
 import { useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
+import type { Step } from "../../score";
 import {
   attempts,
   bars,
   canExport,
   chooseTrack,
-  clipped,
   countIn,
   currentStep,
   exportSample,
   heardNote,
   inputError,
-  inputLabel,
-  levelDb,
-  listen,
-  listening,
   mode,
   outcomes,
   passBpm,
@@ -34,7 +30,18 @@ import {
   trackIndex,
 } from "../engine";
 import type { PassRecord } from "../history";
+import { say, t } from "../i18n";
+import { nameOf } from "../library";
 import { choice, choose, hrefTo } from "../store";
+import { InputChip } from "./InputChip";
+import { SampleExport } from "./SampleExport";
+
+/** What a step asks for, in words: its notes, and where a single one lies. */
+function describeStep(step: Step): string {
+  return step.position === null
+    ? step.label
+    : t("piece.position", { note: step.label, string: step.position.string, fret: step.position.fret });
+}
 
 const milliseconds = (value: number) => `${value >= 0 ? "+" : "−"}${Math.abs(value)}`;
 
@@ -121,7 +128,7 @@ function Sheet() {
       layer.append(mark);
       const text =
         outcome.kind === "miss"
-          ? outcome.text
+          ? t(outcome.heard ? "outcome.wrong" : "outcome.notPlayed")
           : outcome.kind !== "hit" && outcome.error !== null
             ? milliseconds(Math.round(outcome.error * 1000))
             : "";
@@ -137,36 +144,13 @@ function Sheet() {
   });
 
   return (
-    <section class="card sheet" aria-label="樂譜">
+    <section class="card sheet" aria-label={t("practice.sheet")}>
       <div class="sheet-wrap">
         <div ref={host} />
         <div ref={marks} id="marks" />
         <div ref={highlight} class="highlight" hidden />
       </div>
     </section>
-  );
-}
-
-function InputChip() {
-  const level = levelDb.value;
-  if (!listening.value) {
-    return (
-      <button type="button" class="chip" onClick={() => void listen()}>
-        <span class="dot" />
-        開始聆聽
-      </button>
-    );
-  }
-  const share = level === null ? 0 : Math.max(0, Math.min(1, (level + 70) / 70));
-  return (
-    <a class="chip" href={hrefTo("setup")} id="input-chip">
-      <span class={`dot ${clipped.value ? "alert" : "on"}`} />
-      <span>{clipped.value ? "過載，請調低輸入增益" : inputLabel.value}</span>
-      <div class="meter" style={{ width: "96px" }} role="img" aria-label={`輸入音量 ${level ?? "—"} dBFS`}>
-        <div style={{ width: `${(share * 100).toFixed(0)}%` }} />
-      </div>
-      <span class="num muted">{level === null ? "—" : `${level} dB`}</span>
-    </a>
   );
 }
 
@@ -197,54 +181,54 @@ function Toolbar() {
 
   let progress = "";
   if (phase.value === "countIn") {
-    progress = `預備 ${countIn.value ?? ""}`;
+    progress = t("practice.countIn", { beats: countIn.value ?? "" });
   } else if (phase.value === "playing") {
     progress =
       mode.value === "tempo"
-        ? `第 ${passNumber.value} 輪 · ${currentStep.value + 1} / ${steps}`
+        ? t("practice.passProgress", { pass: passNumber.value, step: currentStep.value + 1, steps })
         : `${done} / ${steps}`;
   } else if (phase.value === "finished") {
-    progress = "完成";
+    progress = t("practice.finished");
   } else if (phase.value === "stopped") {
-    progress = "已停止";
+    progress = t("practice.stopped");
   }
 
   return (
-    <section class="card row toolbar" aria-label="練習設定">
+    <section class="card row toolbar" aria-label={t("practice.settings")}>
       {running ? (
         <button type="button" id="start" class="button primary large" onClick={stopPractice}>
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
             <rect x="1" y="1" width="12" height="12" rx="2" fill="currentColor" />
           </svg>
-          停止
+          {t("common.stop")}
         </button>
       ) : (
         <button type="button" id="start" class="button primary large" onClick={start} disabled={steps === 0 && count === 0}>
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
             <path d="M2 1l11 6-11 6z" fill="currentColor" />
           </svg>
-          {phase.value === "idle" ? "開始" : "再練一次"}
+          {t(phase.value === "idle" ? "common.start" : "practice.again")}
         </button>
       )}
 
-      <div class="segmented" role="group" aria-label="模式">
+      <div class="segmented" role="group" aria-label={t("practice.mode")}>
         <button type="button" id="mode-wait" aria-pressed={set.mode === "wait"} disabled={running} onClick={() => choose({ mode: "wait" })}>
-          等待模式
+          {t("practice.waitMode")}
         </button>
         <button type="button" id="mode-tempo" aria-pressed={set.mode === "tempo"} disabled={running} onClick={() => choose({ mode: "tempo" })}>
-          節拍模式
+          {t("practice.tempoMode")}
         </button>
       </div>
 
       {set.mode === "tempo" && (
         <div class="row">
-          <span class="small muted">速度</span>
-          <button type="button" class="button square" aria-label="降低速度" disabled={running} onClick={() => speedTo(set.speed - 5)}>
+          <span class="small muted">{t("practice.speed")}</span>
+          <button type="button" class="button square" aria-label={t("practice.slower")} disabled={running} onClick={() => speedTo(set.speed - 5)}>
             −
           </button>
           <div class="speed">
             <label>
-              <span class="sr-only">速度（百分比）</span>
+              <span class="sr-only">{t("practice.speedPercent")}</span>
               <input
                 id="speed"
                 type="number"
@@ -261,7 +245,7 @@ function Toolbar() {
             </label>
             <div class="num small muted">{running ? passBpm.value : bpm} BPM</div>
           </div>
-          <button type="button" class="button square" aria-label="提高速度" disabled={running} onClick={() => speedTo(set.speed + 5)}>
+          <button type="button" class="button square" aria-label={t("practice.faster")} disabled={running} onClick={() => speedTo(set.speed + 5)}>
             +
           </button>
         </div>
@@ -269,11 +253,11 @@ function Toolbar() {
 
       <div class="row" style={{ gap: "8px" }}>
         <label class="field">
-          小節
+          {t("practice.bars")}
           <input id="bar-from" type="number" min="1" max={count} value={set.from + 1} disabled={running} onChange={(event) => barTo("from", event.currentTarget.value)} />
         </label>
         <label class="field">
-          到
+          {t("practice.barsTo")}
           <input id="bar-to" type="number" min="1" max={count} value={set.to + 1} disabled={running} onChange={(event) => barTo("to", event.currentTarget.value)} />
         </label>
       </div>
@@ -281,7 +265,7 @@ function Toolbar() {
       {set.mode === "tempo" && (
         <div class="row" style={{ gap: "8px" }}>
           <button type="button" id="loop" class="button" aria-pressed={set.loop} disabled={running} onClick={() => choose({ loop: !set.loop })}>
-            循環
+            {t("practice.loop")}
           </button>
           <button
             type="button"
@@ -291,10 +275,10 @@ function Toolbar() {
             disabled={running || !set.loop}
             onClick={() => choose({ autoSpeed: !set.autoSpeed })}
           >
-            自動加速
+            {t("practice.autoSpeed")}
           </button>
           <button type="button" id="click" class="button" aria-pressed={set.click} disabled={running} onClick={() => choose({ click: !set.click })}>
-            節拍器
+            {t("practice.metronome")}
           </button>
         </div>
       )}
@@ -314,11 +298,11 @@ function TimingMeter() {
   return (
     <div class="card" style={{ flex: "2 1 420px" }}>
       <div class="row spread small muted">
-        <span>偏早</span>
-        <span>與節拍的誤差（毫秒）</span>
-        <span>偏晚</span>
+        <span>{t("practice.early")}</span>
+        <span>{t("practice.errorAxis")}</span>
+        <span>{t("practice.late")}</span>
       </div>
-      <div class="timing" role="img" aria-label={`最近 ${recent.length} 個音與節拍的誤差`}>
+      <div class="timing" role="img" aria-label={t("practice.recentErrors", { count: recent.length })}>
         <div class="zone" />
         <div class="centre" />
         {recent.map((outcome, i) => {
@@ -350,24 +334,29 @@ function Feedback() {
     return null;
   }
   const next = steps[currentStep.value + 1];
+  const wanted = describeStep(step);
   const decided = outcomes.value.filter((outcome) => outcome !== null);
   const hits = decided.filter((outcome) => outcome?.kind !== "miss").length;
   return (
-    <section class="cards" aria-label="即時回饋">
+    <section class="cards" aria-label={t("practice.feedback")}>
       <div class="card" style={{ flex: "1 1 260px" }}>
-        <div class="small muted">{phase.value === "countIn" ? "準備" : "現在"}</div>
-        <div id="expected-label" class={`now ${step.label.length > 12 ? "long" : ""}`}>
-          {step.label}
+        <div class="small muted">{t(phase.value === "countIn" ? "practice.ready" : "practice.now")}</div>
+        <div id="expected-label" class={`now ${wanted.length > 12 ? "long" : ""}`}>
+          {wanted}
         </div>
-        {next !== undefined && <div class="small muted" style={{ marginTop: "8px" }}>接著：{next.label}</div>}
+        {next !== undefined && (
+          <div class="small muted" style={{ marginTop: "8px" }}>
+            {t("practice.next", { label: describeStep(next) })}
+          </div>
+        )}
       </div>
       {mode.value === "tempo" ? (
         <>
           <TimingMeter />
           <div class="card stack" style={{ flex: "1 1 220px", gap: "8px" }}>
-            <div class="small muted">這一輪</div>
+            <div class="small muted">{t("practice.thisPass")}</div>
             <div class="figure">
-              {hits} / {decided.length} <small>命中</small>
+              {hits} / {decided.length} <small>{t("practice.hits")}</small>
             </div>
             <div class="small muted">
               {passSpeed.value}% · {passBpm.value} BPM
@@ -376,11 +365,11 @@ function Feedback() {
         </>
       ) : (
         <div class="card stack" style={{ flex: "2 1 420px", gap: "8px" }}>
-          <div class="small muted">聽到的音</div>
+          <div class="small muted">{t("practice.heard")}</div>
           <div class="figure">{heardNote.value === "" ? "—" : heardNote.value}</div>
           <div class="small muted">
-            彈對才會前進。
-            {attempts.value > 1 ? `這個音已經試了 ${attempts.value} 次。` : ""}
+            {t("practice.waitHint")}
+            {attempts.value > 1 ? ` ${t("practice.attempts", { count: attempts.value })}` : ""}
           </div>
         </div>
       )}
@@ -390,16 +379,18 @@ function Feedback() {
 
 function describePass(pass: PassRecord): string {
   if (pass.bias === null || Math.abs(pass.bias) < 15) {
-    return "沒有明顯搶拍或拖拍";
+    return t("practice.noBias");
   }
-  return pass.bias < 0 ? `整體偏早 ${-pass.bias} 毫秒` : `整體偏晚 ${pass.bias} 毫秒`;
+  return pass.bias < 0
+    ? t("practice.biasEarly", { ms: -pass.bias })
+    : t("practice.biasLate", { ms: pass.bias });
 }
 
 function TempoResults() {
   const all = passes.value;
   const last = all[all.length - 1];
   if (last === undefined) {
-    return <p class="muted">還沒有彈完一輪。</p>;
+    return <p class="muted">{t("practice.noPass")}</p>;
   }
   const first = all[0];
   const errors = all.flatMap((pass) => pass.errors);
@@ -420,30 +411,30 @@ function TempoResults() {
     <>
       <h2 id="summary">
         {all.length > 1 && last.speed !== first.speed
-          ? `從 ${first.speed}% 練到 ${last.speed}%`
-          : `${last.speed}%（${last.bpm} BPM）`}
+          ? t("practice.spedUp", { from: first.speed, to: last.speed })
+          : t("practice.speedReached", { speed: last.speed, bpm: last.bpm })}
       </h2>
       <div class="card stats">
         <div>
-          <div class="small muted">最後一輪命中</div>
+          <div class="small muted">{t("practice.lastPassHits")}</div>
           <div class="figure">
             {last.hits} / {last.steps}
           </div>
         </div>
         <div>
-          <div class="small muted">平均誤差</div>
+          <div class="small muted">{t("practice.meanError")}</div>
           <div class="figure">
-            {last.meanError ?? "—"} <small>毫秒</small>
+            {last.meanError ?? "—"} <small>{t("common.ms")}</small>
           </div>
         </div>
         <div>
-          <div class="small muted">整體傾向</div>
+          <div class="small muted">{t("practice.tendency")}</div>
           <div style={{ fontSize: "18px", fontWeight: 700, lineHeight: 2 }}>{describePass(last)}</div>
         </div>
       </div>
       <div class="cards">
         <div class="card stack">
-          <h2>每一輪</h2>
+          <h2>{t("practice.everyPass")}</h2>
           <ol id="passes" class="plain stack" style={{ gap: "10px" }}>
             {all.map((pass, i) => (
               <li key={i} class="pass-line">
@@ -461,8 +452,8 @@ function TempoResults() {
           </ol>
         </div>
         <div class="card stack">
-          <h2>早晚的分布</h2>
-          <div class="bins" role="img" aria-label={`${errors.length} 個音與節拍的誤差分布`}>
+          <h2>{t("practice.distribution")}</h2>
+          <div class="bins" role="img" aria-label={t("practice.distributionLabel", { count: errors.length })}>
             {bins.map((count, i) => (
               <div key={i} class={i >= 4 && i <= 7 ? "on-time" : ""} style={{ height: `${(count / tallest) * 100}%` }} />
             ))}
@@ -470,17 +461,17 @@ function TempoResults() {
           <div class="scale">
             <span>−150</span>
             <span>0</span>
-            <span>+150 毫秒</span>
+            <span>{t("practice.axisEnd")}</span>
           </div>
         </div>
       </div>
       <div class="card stack">
-        <h2>每個小節</h2>
+        <h2>{t("practice.everyBar")}</h2>
         <div class="row" style={{ alignItems: "stretch" }}>
           {[...perBar].map(([bar, [hits, steps]]) => (
             <div key={bar} class={`bar-card ${hits / steps < 0.8 ? "weak" : ""}`}>
               <div class="row spread">
-                <b>第 {bar} 小節</b>
+                <b>{t("practice.bar", { bar })}</b>
                 <span class="num">
                   {hits} / {steps}
                 </span>
@@ -494,40 +485,20 @@ function TempoResults() {
 }
 
 function Results() {
-  const note = useSignal("");
   const tempo = mode.value === "tempo";
   const done = outcomes.value.filter((outcome) => outcome !== null).length;
   return (
-    <section class="stack" aria-label="練習結果" style={{ gap: "20px" }}>
+    <section class="stack" aria-label={t("practice.results")} style={{ gap: "20px" }}>
       {tempo ? (
         <TempoResults />
       ) : (
         <h2 id="summary">
           {phase.value === "finished"
-            ? `完成 ${done} 個步驟，其中 ${retried.value} 個彈了不只一次`
-            : `彈到第 ${done} 個步驟，共 ${rangeSteps.value.length} 個`}
+            ? t("practice.waitDone", { done, retried: retried.value })
+            : t("practice.waitStopped", { done, steps: rangeSteps.value.length })}
         </h2>
       )}
-      {canExport.value && (
-        <div class="card row">
-          <label class="field grow">
-            判定不對嗎？
-            <input
-              id="note"
-              class="wide"
-              type="text"
-              placeholder="寫下哪裡不對，再匯出錄音給開發者"
-              value={note.value}
-              onInput={(event) => {
-                note.value = event.currentTarget.value;
-              }}
-            />
-          </label>
-          <button type="button" id="export" class="button" onClick={() => exportSample(note.value)}>
-            匯出樣本（WAV＋JSON）
-          </button>
-        </div>
-      )}
+      {canExport.value && <SampleExport onExport={exportSample} />}
     </section>
   );
 }
@@ -542,19 +513,19 @@ export function Practice() {
         <div class="grow">
           <div class="small muted">
             <a class="muted" href={hrefTo("library")}>
-              曲庫
+              {t("nav.library")}
             </a>{" "}
-            / {opened?.kind === "file" ? "我的樂譜" : "基礎練習"}
+            / {t(opened?.kind === "file" ? "library.mine" : "library.basics")}
           </div>
-          <h1 id="piece-title">{opened?.name ?? "載入中…"}</h1>
+          <h1 id="piece-title">{opened === null ? t("practice.loading") : nameOf(opened.id, opened.name)}</h1>
         </div>
         {tracks.length > 1 && (
           <label class="field">
-            音軌
+            {t("practice.track")}
             <select value={trackIndex.value} onChange={(event) => chooseTrack(Number(event.currentTarget.value))}>
               {tracks.map((track, i) => (
                 <option key={i} value={i}>
-                  {track.name || `音軌 ${i + 1}`}
+                  {track.name || t("practice.trackNumber", { number: i + 1 })}
                 </option>
               ))}
             </select>
@@ -562,8 +533,8 @@ export function Practice() {
         )}
         <InputChip />
       </header>
-      {inputError.value !== "" && <div class="message" role="alert">{inputError.value}</div>}
-      {pieceError.value !== "" && <div class="message" role="alert">{pieceError.value}</div>}
+      {inputError.value !== null && <div class="message" role="alert">{say(inputError.value)}</div>}
+      {pieceError.value !== null && <div class="message" role="alert">{say(pieceError.value)}</div>}
       <Toolbar />
       <Sheet />
       {over ? <Results /> : <Feedback />}

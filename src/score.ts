@@ -8,8 +8,13 @@ export const TICKS_PER_QUARTER = 960;
 /** One beat of the score that the player has to play. */
 export interface Step extends Target {
   beat: model.Beat;
-  /** What to play, for display. */
+  /** The names of the notes to play, low to high. */
   label: string;
+  /**
+   * For a single note, where it is played. Strings count from the highest,
+   * as players count them.
+   */
+  position: { string: number; fret: number } | null;
   legato: boolean;
   /** When it begins, in ticks from the beginning of the score. */
   tick: number;
@@ -62,12 +67,12 @@ export function extractSteps(score: model.Score, trackIndex: number): Step[] {
       if (notes.length === 0) {
         continue;
       }
-      const names = notes.map((note) => midiToName(note.realValue));
-      let label = names.join(" ");
-      if (notes.length === 1 && strings > 0) {
-        // The model counts strings from the lowest; players count from the highest.
-        label += `（${strings - notes[0].string + 1} 弦 ${notes[0].fret} 格）`;
-      }
+      const label = notes.map((note) => midiToName(note.realValue)).join(" ");
+      // The model counts strings from the lowest.
+      const position =
+        notes.length === 1 && strings > 0
+          ? { string: strings - notes[0].string + 1, fret: notes[0].fret }
+          : null;
       // Begun by the fretting hand alone: no pluck to listen for.
       const legato = notes.every(
         (note) => note.isHammerPullDestination || note.slideOrigin !== null,
@@ -76,6 +81,7 @@ export function extractSteps(score: model.Score, trackIndex: number): Step[] {
         beat,
         pitches: notes.map((note) => note.realValue),
         label,
+        position,
         legato,
         tick: beat.absolutePlaybackStart,
         bar: bar.index,

@@ -8,6 +8,8 @@ judges whether the notes of a score were played.
 *   **Tempo mode**: play along with a metronome. Every note is judged on whether
     it was right, and on how early or late it came. A range of bars can be
     looped, and sped up automatically when a pass goes well.
+*   **Chord changes**: strum two chords in turn and see how many changes fit
+    into a minute.
 *   **Today**: a short plan for the day made from what was practised before,
     the minutes practised this week, and the bars that go wrong most often.
 *   **Library**: built-in exercises and imported Guitar Pro or MusicXML scores,
@@ -16,9 +18,9 @@ judges whether the notes of a score were played.
 
 It is a web app, packaged for the desktop with [Tauri](https://tauri.app/).
 Scores are rendered and read with [alphaTab](https://alphatab.net/). The
-interface is in Traditional Chinese for now; this document gives the labels as
-they appear on screen, with a translation. It is laid out for a desktop or a
-tablet; a phone is too small to practise from.
+interface comes in English and Traditional Chinese, and follows the language of
+the system unless another is set. It is laid out for a desktop or a tablet; a
+phone is too small to practise from.
 
 ## Running
 
@@ -60,11 +62,10 @@ export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 ### Updates
 
 On startup the desktop app asks GitHub Releases for a newer version. When there
-is one, the button next to the title turns into 「更新到 x.y.z 並重新啟動」
-(update to x.y.z and restart). Pressing it downloads the installer, verifies its
-signature, installs it and starts the new version. 「檢查更新」 (check for
-updates) asks again at any time. The browser version has no such button:
-reloading the page is the update.
+is one, the button on the setup screen turns into *Update to x.y.z and
+restart*. Pressing it downloads the installer, verifies its signature, installs
+it and starts the new version. *Check for updates* asks again at any time. The
+browser version has no such button: reloading the page is the update.
 
 To release a version:
 
@@ -85,13 +86,12 @@ updated again, so keep a backup.
 ## Electric guitar
 
 Plug the guitar into a USB audio interface with an instrument (Hi-Z) input and
-choose that interface under 「輸入裝置」 (input device). Nothing else needs
-setting up:
+choose that interface under *Input device*. Nothing else needs setting up:
 
 *   When the interface has several inputs, the app listens to the loudest
     channel and shows which one next to the name of the device.
-*   When the level meter turns red and says 「過載」 (overload), turn down the
-    input gain on the interface.
+*   When the level meter turns red and says *Overload*, turn down the input
+    gain on the interface.
 *   The app has to hear the dry signal. Distortion and heavy effects blur what
     it judges chords by. To hear an amplifier sound while playing, apply it to
     the monitoring only, not to what is recorded.
@@ -104,22 +104,25 @@ real recordings yet.
 
 The app has four screens, reached from the rail on the left.
 
-1.  **「設定」 (setup)**, once, and again after changing microphone, interface or
+1.  **Setup**, once, and again after changing microphone, interface or
     headphones:
-    *   Choose the input under 「輸入裝置」 and press 「開始聆聽」 (start
-        listening). Strum hard once: the level should stay in the range marked
-        「剛好」 (just right).
-    *   Tune the six strings with the 「調音器」 (tuner). Play one open string at
-        a time. 「自動」 (automatic) works out which string it is; a string can
-        also be chosen by hand.
-    *   Measure the latency before using tempo mode. See the next section.
-    *   「判定的嚴格程度」 (strictness) has three settings. The single thresholds
-        behind them can be changed under 「進階」 (advanced).
-1.  **「曲庫」 (library)**: choose a built-in exercise, or import a score with
-    「匯入樂譜」 or by dropping the file onto the page. Imported scores are kept
-    on the device, in the browser's storage.
-1.  **「練習」 (practice)**: choose the mode and, if only a passage is wanted, the
-    bars, then press 「開始」 (start).
+    *   Choose the input under *Input device* and press *Start listening*.
+        Strum hard once: the level should stay in the range marked *Just
+        right*.
+    *   Tune the six strings with the *Tuner*. Play one open string at a time.
+        *Auto* works out which string it is; a string can also be chosen by
+        hand.
+    *   Measure the latency before using tempo mode. See the section on tempo
+        mode.
+    *   *Strictness* has three settings. The single thresholds behind them can
+        be changed under *Advanced*.
+    *   *Language* sets the language of the interface.
+1.  **Library**: choose a built-in exercise, or import a score with *Import
+    score* or by dropping the file onto the page. Imported scores are kept on
+    the device, in the browser's storage. *Chord changes* is opened from here
+    as well.
+1.  **Practice**: choose the mode and, if only a passage is wanted, the bars,
+    then press *Start*.
     *   Wait mode: play what the score marks. It moves on to the next note once
         the current one is judged right.
     *   Tempo mode: after a bar of count-in, play in time.
@@ -127,48 +130,76 @@ The app has four screens, reached from the rail on the left.
     Under each note the score shows how it went. When the session ends, the
     screen sums it up: every pass, how early or late the notes came, and which
     bars went wrong.
-1.  **「今日」 (today)** lists what to practise today and starts each item with
-    the right mode and speed. The plan is a warm-up, the first built-in
-    exercise not yet mastered at full speed, and the one after it.
+1.  **Today** lists what to practise today and starts each item set up as it
+    should be. The plan is a warm-up, the first built-in exercise not yet
+    mastered at full speed, the one after it, and chord changes with the first
+    pair of chords that does not yet reach 40 changes a minute.
 
 ### Reporting a misjudgement
 
 Every session is recorded from the moment it starts. When something was judged
-wrongly, write what into the field under the results and press 「匯出樣本
-（WAV＋JSON）」 (export sample). The two files share a name, made of the piece
-and the starting time, such as `open-strings_20261127-090544.wav` and `.json`.
+wrongly, write what into the field under the results and press *Export sample
+(WAV + JSON)*. The two files share a name, made of what was practised and the
+starting time, such as `open-strings_20261127-090544.wav` and `.json`.
 
 In the JSON, `acceptedAtSeconds` and `onsetsSeconds` count from the beginning
 of the recording, so they can be laid directly over the audio. For tempo mode
 it also holds, for every pass, the speed, the time at which each note was
-expected to be detected (`expectedSeconds`) and the outcome. A recording is
-kept for ten minutes at most.
+expected to be detected (`expectedSeconds`) and the outcome. For chord changes
+it holds every strum that was told to be one of the two chords, with the time
+it began and whether it counted. A recording is kept for ten minutes at most.
+
+## Chord changes
+
+Choose two chords, how long to count for, and press *Start*. After a countdown
+of three clicks, strum the two chords in turn, once each. Every time the chord
+that is due is heard, the count goes up and the other chord is due. Either
+chord may come first, and strumming a chord again changes nothing. Two clicks
+mark the end. The result is given in changes a minute, next to the best so far
+with the same two chords.
+
+*Judging* decides what counts as the chord:
+
+*   **Loose**, the default: it is enough that the strum can be told from the
+    other chord of the pair. Each chord is known by its marks: those of its
+    notes that the other chord lacks, and that none of the other chord's notes
+    has as an overtone. E major against E minor comes down to one note, the
+    G sharp against the G. A strum is the chord whose marks sound at least
+    twice as strongly as the other's. A string that is dead or buzzes does not
+    matter. Nor is a third chord caught: it is taken for whichever of the two
+    it shares more notes with.
+*   **Strict**: every string of the chord has to sound, as in the other modes.
+
+A strum is judged 0.2 s after it begins. It begins with an attack or, since
+a strum over strings that still ring often shows none, with a rise of the
+level by 4 dB. The clicks are pitched above what the detector listens to, so
+through speakers they are not taken for strums.
 
 ## Tempo mode
 
 Every note has its time. The right note within the tolerance around that time
-(150 ms at the standard strictness) is a hit, shown with how many milliseconds early or late it
-came. Between notes that are closer together than twice the tolerance, the
-boundary lies halfway. The outcome is drawn into the score under each note:
-green for on time (within 50 ms), yellow for early or late, red for a miss.
-There are two kinds of miss: 「彈錯」 (wrong) when there was an attack in the
-window but not of the expected notes, and 「沒彈到」 (not played) when there was
-no attack at all.
+(150 ms at the standard strictness) is a hit, shown with how many milliseconds
+early or late it came. Between notes that are closer together than twice the
+tolerance, the boundary lies halfway. The outcome is drawn into the score under
+each note: green for on time (within 50 ms), yellow for early or late, red for
+a miss. There are two kinds of miss: *Wrong* when there was an attack in the
+window but not of the expected notes, and *Not played* when there was no attack
+at all.
 
-*   **Speed** (「速度」) is a percentage of the tempo the score gives. It holds
-    for a whole pass; tempo changes inside the score are not followed.
-*   **Loop** (「循環」) starts the next pass after the last bar, with a bar of
-    count-in in between. With 「自動加速」 (automatic speed-up), a pass that hits
-    nine notes in ten raises the speed of the next one by 5 %, up to 100 %.
-*   With the **metronome** (「節拍器」) off, only the count-in clicks. The clicks are deliberately pitched above 5 kHz, where the attack
-    detector does not listen, so through speakers they are not taken for
-    playing.
-*   **Latency** (「延遲校正」 on the setup screen) is the time from a click being scheduled to a
-    note played exactly on it being detected. It covers the speakers or
-    headphones, the microphone and the detection itself. Without a
-    measurement, it is estimated from what the browser reports, which can be
-    far off, most of all with Bluetooth headphones. So press 「開始校正」
-    (start measuring) before the first use:
+*   **Speed** is a percentage of the tempo the score gives. It holds for a
+    whole pass; tempo changes inside the score are not followed.
+*   **Loop** starts the next pass after the last bar, with a bar of count-in in
+    between. With *Speed up*, a pass that hits nine notes in ten raises the
+    speed of the next one by 5 %, up to 100 %.
+*   With the **metronome** off, only the count-in clicks. The clicks are
+    deliberately pitched above 5 kHz, where the attack detector does not
+    listen, so through speakers they are not taken for playing.
+*   **Latency** (*Latency calibration* on the setup screen) is the time from a
+    click being scheduled to a note played exactly on it being detected. It
+    covers the speakers or headphones, the microphone and the detection itself.
+    Without a measurement, it is estimated from what the browser reports, which
+    can be far off, most of all with Bluetooth headphones. So press *Start
+    calibration* before the first use:
     *   Through speakers: stay quiet and let the microphone hear the eight
         beeps.
     *   With headphones: pluck one string along with every beep. The result
@@ -181,18 +212,18 @@ no attack at all.
 ## How notes are judged
 
 *   A single note can be accepted in three ways; an exported sample says which
-    under `via`. Each asks for a sign that the note has *just
-    begun*: open strings ring for seconds, so hearing the right pitch does not
-    mean it was played.
-    *   `pitch`: after an attack, the monophonic pitch is right and
-        its fundamental is louder than before the attack.
-    *   `spectrum`: after an attack, the expected fundamental is
-        there, several of its harmonics stand out of the noise and have grown
-        together, and no lower note explains them. This covers notes played
-        while other strings ring.
-    *   `legato`: without an attack, several harmonics of the
-        expected note at least double. Only for notes that the score marks as
-        a hammer-on, pull-off or slide.
+    under `via`. Each asks for a sign that the note has *just begun*: open
+    strings ring for seconds, so hearing the right pitch does not mean it was
+    played.
+    *   `pitch`: after an attack, the monophonic pitch is right and its
+        fundamental is louder than before the attack.
+    *   `spectrum`: after an attack, the expected fundamental is there, several
+        of its harmonics stand out of the noise and have grown together, and no
+        lower note explains them. This covers notes played while other strings
+        ring.
+    *   `legato`: without an attack, several harmonics of the expected note at
+        least double. Only for notes that the score marks as a hammer-on,
+        pull-off or slide.
 *   An ordinary note needs an attack, and about the loudness of the notes
     before it. A fretting finger that lands on a ringing string is a hammer-on
     in itself and sounds the note before the pluck. Without this rule, a scale
@@ -206,8 +237,8 @@ no attack at all.
         strum brought count; strings still ringing from the chord before and
         the hum of a pickup do not.
 
-    Some notes of a chord cannot be confirmed on their own: they coincide
-    with an overtone of a lower expected note, such as an octave double. One
+    Some notes of a chord cannot be confirmed on their own: they coincide with
+    an overtone of a lower expected note, such as an octave double. One
     microphone cannot tell them apart. When such a string is silent, that goes
     unnoticed, but a different note in its place is caught by the third check:
     the open first string in a G chord, or the open second string in a C
@@ -216,7 +247,7 @@ no attack at all.
     A under a D chord, or the open low E under a C chord. Any other extra bass
     string still fails the chord, such as the low E under a D chord.
 
-The thresholds can be changed under 「進階」 on the setup screen. The noise
+The thresholds can be changed under *Advanced* on the setup screen. The noise
 floor shown there is the quietest level since listening began. It should lie
 at least 6 dB below the level gate, or room noise is taken for sound.
 
@@ -233,6 +264,10 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     *   `session.ts`: wait mode.
     *   `tempo.ts`: tempo mode. Every note has a verifier of its own, which
         listens from shortly before its time until the note is decided.
+    *   `changes.ts`: tells two chords apart and counts the changes between
+        them.
+*   `src/chords.ts`: the chords in open position that changes can be counted
+    between.
 *   `src/score.ts`: turns an alphaTab score into the steps to play, in order,
     and the timing of each bar.
 *   `src/plan.ts`: lays a range of bars out as a pass, with the time of every
@@ -245,20 +280,29 @@ at least 6 dB below the level gate, or room noise is taken for sound.
 *   `src/update.ts`: updates of the desktop app.
 *   `src/app/`: the app itself, built with [Preact](https://preactjs.com/).
     *   `engine.ts`: everything behind the screens: listening, running a
-        session in either mode, measuring latency, the metronome, exporting a
-        sample. It publishes its state as signals and never touches the page.
+        session in either mode, counting chord changes, measuring latency, the
+        metronome, exporting a sample. It publishes its state as signals and
+        never touches the page.
     *   `settings.ts`: what the user has set up, and the thresholds each
         strictness stands for.
-    *   `history.ts`: the record of past sessions and what is read from it:
-        minutes per day, the streak, the best speed of a piece, weak bars.
+    *   `history.ts`: the record of what was practised and what is read from
+        it: minutes per day, the streak, the best speed of a piece, weak bars,
+        the most changes a minute between two chords.
     *   `today.ts`: the plan for the day.
     *   `library.ts`: the pieces, and imported scores in IndexedDB.
-    *   `store.ts`: which screen is open and how the practice screen is set.
-    *   `views/`: the four screens.
+    *   `store.ts`: which screen is open and how each is set up.
+    *   `i18n.ts`, `locales/`: the words of the interface. `locales/en.ts` is
+        the catalogue that the others are checked against when the code is
+        compiled; to add a language, add a catalogue with the same keys and
+        list it in `i18n.ts`. The rest of the code holds no interface text:
+        what lies behind the screens hands them message keys.
+    *   `views/`: the screens.
 *   `src-tauri/`: the shell of the desktop app (Rust).
 *   `test/`: tests of the detection core.
-    *   `dsp.test.ts`, `verify.test.ts`, `tempo.test.ts`: synthesized plucks.
-    *   `app.test.ts`: settings, history and the plan for the day.
+    *   `dsp.test.ts`, `verify.test.ts`, `tempo.test.ts`, `changes.test.ts`:
+        synthesized plucks and strums.
+    *   `app.test.ts`: settings, history, the plan for the day, and that the
+        catalogues fill in the same things.
     *   `electric.test.ts`: an electric guitar plugged straight in, likewise
         synthesized.
     *   `recordings.test.ts`: replays recordings of a real guitar from
@@ -292,6 +336,14 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     judgement have only been tested on synthesized signals and a simulated
     microphone.
 *   Tempo mode resolves time to one analysis hop, about 11 ms.
+*   Counting chord changes has no recordings yet of someone doing the drill.
+    Telling two chords apart was checked on the 85 strums of the chord
+    recordings, each against the seven other shapes: every clean strum was
+    told right, and none of those with a dead or wrong string was taken for
+    the other chord. The counting itself has only run on synthesized strums.
+    There it follows 100 changes a minute; at 120, strums over the ringing
+    chord before begin to go unnoticed.
+*   With loose judging a strum that is neither of the two chords can count.
 *   Fast passages, eighth notes from about 120 beats a minute, lose notes
     while other strings ring.
 *   A pluck drowned by louder ringing strings, with no attack to be heard, is

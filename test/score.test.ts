@@ -28,8 +28,8 @@ describe("built-in exercises", () => {
   test("open strings map to the standard tuning", () => {
     const steps = exercise("open-strings");
     expect(steps.slice(0, 6).map((s) => s.pitches)).toEqual([[40], [45], [50], [55], [59], [64]]);
-    expect(steps[0].label).toBe("E2（6 弦 0 格）");
-    expect(steps[5].label).toBe("E4（1 弦 0 格）");
+    expect([steps[0].label, steps[0].position]).toEqual(["E2", { string: 6, fret: 0 }]);
+    expect([steps[5].label, steps[5].position]).toEqual(["E4", { string: 1, fret: 0 }]);
   });
 
   test("the scale is C major", () => {

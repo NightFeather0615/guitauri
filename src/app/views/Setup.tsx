@@ -6,8 +6,8 @@ import type { VerifierOptions } from "../../dsp/verifier";
 import { type AvailableUpdate, appVersion, findUpdate, isDesktopApp } from "../../update";
 import {
   calibrate,
+  calibrationNote,
   calibrationRunning,
-  calibrationText,
   channel,
   chooseDevice,
   clipped,
@@ -32,7 +32,13 @@ import {
   tuning,
   updateSettings,
 } from "../engine";
+import { type Language, LOCALES, type Message, type MessageKey, say, t } from "../i18n";
 import { judgingFor, type Strictness } from "../settings";
+
+/** What went wrong, in the words of whatever failed. */
+function reasonOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 /** Within this many cents a string counts as in tune. */
 const IN_TUNE_CENTS = 5;
@@ -45,54 +51,52 @@ function InputCard() {
   const heard = channel.value;
   return (
     <section class="card stack" aria-labelledby="input-title">
-      <h2 id="input-title">輸入裝置</h2>
+      <h2 id="input-title">{t("setup.input")}</h2>
       <label class="field vertical">
-        吉他從哪裡進來
+        {t("setup.inputFrom")}
         <select id="device" value={settings.value.deviceId} onChange={(event) => void chooseDevice(event.currentTarget.value)}>
-          <option value="">系統預設</option>
+          <option value="">{t("setup.systemDefault")}</option>
           {devices.value.map((device, i) => (
             <option key={device.deviceId} value={device.deviceId}>
-              {device.label || `輸入 ${i + 1}`}
+              {device.label || t("setup.inputNumber", { number: i + 1 })}
             </option>
           ))}
         </select>
       </label>
       <div class="row">
         <button type="button" id="listen" class={`button ${listening.value ? "" : "primary"}`} onClick={() => void (listening.value ? stopListening() : listen())}>
-          {listening.value ? "停止聆聽" : "開始聆聽"}
+          {t(listening.value ? "setup.stopListening" : "input.listen")}
         </button>
         {listening.value && (
           <span id="status" class="small muted">
-            {inputLabel.value}
-            {heard !== null && heard.channels > 1 ? ` · 聲道 ${heard.channel + 1}/${heard.channels}` : ""}
+            {inputLabel.value || t("input.microphone")}
+            {heard !== null && heard.channels > 1
+              ? ` · ${t("setup.channel", { channel: heard.channel + 1, channels: heard.channels })}`
+              : ""}
           </span>
         )}
       </div>
-      {inputError.value !== "" && <div class="message" role="alert">{inputError.value}</div>}
+      {inputError.value !== null && <div class="message" role="alert">{say(inputError.value)}</div>}
       <div>
         <div class="row spread small muted">
-          <span>音量</span>
+          <span>{t("setup.level")}</span>
           <span class="num">{level === null ? "—" : `${level} dBFS`}</span>
         </div>
-        <div class="meter tall" style={{ marginTop: "6px" }} role="img" aria-label={`輸入音量 ${level ?? "—"} dBFS`}>
+        <div class="meter tall" style={{ marginTop: "6px" }} role="img" aria-label={t("input.level", { level: level ?? "—" })}>
           <div class="zone" style={{ left: "55%", right: "8%" }} />
           <div class={`level ${clipped.value ? "clipped" : ""}`} style={{ width: `${(share * 100).toFixed(0)}%` }} />
         </div>
         <div class="row spread small muted" style={{ marginTop: "4px" }}>
-          <span>太小聲</span>
-          <span>剛好</span>
-          <span>過載</span>
+          <span>{t("setup.tooQuiet")}</span>
+          <span>{t("setup.justRight")}</span>
+          <span>{t("setup.overload")}</span>
         </div>
       </div>
       <div class="small">
-        {clipped.value ? (
-          <span class="bad">過載了，請把輸入增益調低。</span>
-        ) : (
-          "用力刷一次和弦，音量停在「剛好」的範圍就可以。"
-        )}{" "}
+        {clipped.value ? <span class="bad">{t("setup.overloaded")}</span> : t("setup.levelHint")}{" "}
         {floor !== null && (
           <span class={floor > gate - 6 ? "warn" : "muted"}>
-            環境底噪 {floor} dBFS{floor > gate - 6 ? "，太吵了，環境聲音可能被當成琴聲。" : "，夠安靜。"}
+            {t(floor > gate - 6 ? "setup.noiseLoud" : "setup.noiseOk", { floor })}
           </span>
         )}
       </div>
@@ -104,13 +108,13 @@ function TunerCard() {
   const reading = tuning.value;
   const locked = tunerLock.value;
   const inTune = reading !== null && Math.abs(reading.cents) <= IN_TUNE_CENTS;
-  const name = (string: number) => `${STANDARD_TUNING.length - string} 弦`;
+  const name = (string: number) => t("setup.string", { number: STANDARD_TUNING.length - string });
   return (
     <section class="card stack" aria-labelledby="tuner-title">
-      <h2 id="tuner-title">調音器</h2>
-      <div id="tuner-strings" class="strings" role="group" aria-label="要調的弦">
+      <h2 id="tuner-title">{t("setup.tuner")}</h2>
+      <div id="tuner-strings" class="strings" role="group" aria-label={t("setup.tunerStrings")}>
         <button type="button" aria-pressed={locked === null} onClick={() => lockTuner(null)}>
-          <b>自動</b>
+          <b>{t("setup.auto")}</b>
         </button>
         {STANDARD_TUNING.map((midi, string) => (
           <button
@@ -125,7 +129,12 @@ function TunerCard() {
           </button>
         ))}
       </div>
-      <div class="needle-scale" role="img" aria-label={reading === null ? "沒有聲音" : `${name(reading.string)} 偏差 ${reading.cents} 音分`}>
+      <div class="needle-scale" role="img" aria-label={
+          reading === null
+            ? t("setup.tunerSilent")
+            : t("setup.tunerLabel", { string: name(reading.string), cents: reading.cents })
+        }
+      >
         <div class="zone" />
         <div class="centre" />
         {reading !== null && (
@@ -138,15 +147,17 @@ function TunerCard() {
       </div>
       <div id="tuner-text" role="status">
         {!listening.value ? (
-          <span class="muted">先按「開始聆聽」。</span>
+          <span class="muted">{t("setup.tunerListenFirst")}</span>
         ) : reading === null ? (
-          <span class="muted">一次只彈一條空弦，其他弦先按住不要響。</span>
+          <span class="muted">{t("setup.tunerHint")}</span>
         ) : (
           <div class="row" style={{ alignItems: "baseline" }}>
             <span class="figure">{midiToName(STANDARD_TUNING[reading.string])}</span>
             <span class={inTune ? "good" : "warn"} style={{ fontSize: "16px", fontWeight: 500 }}>
-              {name(reading.string)}：
-              {inTune ? "準了" : reading.cents < 0 ? `偏低 ${-reading.cents} 音分，轉緊` : `偏高 ${reading.cents} 音分，放鬆`}
+              {t(inTune ? "setup.inTune" : reading.cents < 0 ? "setup.flat" : "setup.sharp", {
+                string: name(reading.string),
+                cents: Math.abs(reading.cents),
+              })}
             </span>
           </div>
         )}
@@ -161,29 +172,25 @@ function LatencyCard() {
   const stored = settings.value.latencyMs;
   return (
     <section class="card stack" aria-labelledby="latency-title">
-      <h2 id="latency-title">延遲校正</h2>
-      <p class="small">
-        節拍模式要知道聲音從電腦到你耳朵、再從吉他回到電腦花了多久。沒校正時，準時的音可能被判成偏晚。換了耳機或喇叭要重新校正。
-      </p>
-      <div class="segmented" role="group" aria-label="你怎麼聽節拍器">
+      <h2 id="latency-title">{t("setup.latency")}</h2>
+      <p class="small">{t("setup.latencyIntro")}</p>
+      <div class="segmented" role="group" aria-label={t("setup.howHeard")}>
         <button type="button" aria-pressed={!headphones.value} onClick={() => { headphones.value = false; }}>
-          喇叭
+          {t("setup.speakers")}
         </button>
         <button type="button" aria-pressed={headphones.value} onClick={() => { headphones.value = true; }}>
-          耳機
+          {t("setup.headphones")}
         </button>
       </div>
       <p class="small muted">
-        {headphones.value
-          ? "戴著耳機，跟著八聲嗶聲各撥一次同一條弦。量到的數值會包含你自己的習慣。"
-          : "保持安靜，讓麥克風聽到喇叭播出的八聲嗶聲。"}
+        {t(headphones.value ? "setup.headphonesHint" : "setup.speakersHint")}
       </p>
       <div class="row">
         <button type="button" id="calibrate" class="button primary large" disabled={busy} onClick={() => void calibrate()}>
-          開始校正
+          {t("setup.calibrate")}
         </button>
         <label class="field">
-          延遲（毫秒）
+          {t("setup.latencyMs")}
           <input
             id="latency"
             type="number"
@@ -199,10 +206,10 @@ function LatencyCard() {
         </label>
       </div>
       <div id="calibrate-text" class="small" role="status">
-        {calibrationText.value !== ""
-          ? calibrationText.value
+        {calibrationNote.value !== null
+          ? say(calibrationNote.value)
           : stored === null
-            ? `還沒校正，目前用估計值 ${latencyEstimate.value} 毫秒。`
+            ? t("setup.notCalibrated", { latency: latencyEstimate.value })
             : ""}
       </div>
     </section>
@@ -211,31 +218,26 @@ function LatencyCard() {
 
 interface Slider {
   key: keyof VerifierOptions;
-  label: string;
   min: number;
   max: number;
   step: number;
 }
 
 const SLIDERS: Slider[] = [
-  { key: "toleranceCents", label: "單音：容許偏差（音分）", min: 10, max: 100, step: 5 },
-  { key: "minClarity", label: "單音：最低清晰度", min: 0.5, max: 0.98, step: 0.01 },
-  { key: "minOddShare", label: "單音：最低奇次泛音比例", min: 0, max: 0.5, step: 0.01 },
-  { key: "chordMinEvidence", label: "頻譜判定：各音最低強度", min: 0.02, max: 0.5, step: 0.01 },
-  { key: "chordMaxUnexplained", label: "和弦：非預期能量上限", min: 0.05, max: 0.6, step: 0.01 },
-  { key: "chordMaxForeign", label: "和弦：單一非預期音的強度上限", min: 0.02, max: 0.5, step: 0.01 },
-  { key: "noteMinRise", label: "單音：基頻上升倍數", min: 1, max: 3, step: 0.05 },
-  { key: "harmonicMinProminence", label: "單音：泛音高出雜訊的倍數", min: 2, max: 20, step: 0.5 },
-  { key: "settle", label: "頻譜判定：起音後等待（秒）", min: 0.05, max: 0.3, step: 0.01 },
-  { key: "stableFrames", label: "連續符合的幀數", min: 1, max: 10, step: 1 },
-  { key: "gateDb", label: "音量門檻（dBFS）", min: -70, max: -20, step: 1 },
+  { key: "toleranceCents", min: 10, max: 100, step: 5 },
+  { key: "minClarity", min: 0.5, max: 0.98, step: 0.01 },
+  { key: "minOddShare", min: 0, max: 0.5, step: 0.01 },
+  { key: "chordMinEvidence", min: 0.02, max: 0.5, step: 0.01 },
+  { key: "chordMaxUnexplained", min: 0.05, max: 0.6, step: 0.01 },
+  { key: "chordMaxForeign", min: 0.02, max: 0.5, step: 0.01 },
+  { key: "noteMinRise", min: 1, max: 3, step: 0.05 },
+  { key: "harmonicMinProminence", min: 2, max: 20, step: 0.5 },
+  { key: "settle", min: 0.05, max: 0.3, step: 0.01 },
+  { key: "stableFrames", min: 1, max: 10, step: 1 },
+  { key: "gateDb", min: -70, max: -20, step: 1 },
 ];
 
-const STRICTNESS: { value: Strictness; label: string }[] = [
-  { value: "loose", label: "寬鬆" },
-  { value: "standard", label: "標準" },
-  { value: "strict", label: "嚴格" },
-];
+const STRICTNESS: Strictness[] = ["loose", "standard", "strict"];
 
 function JudgingCard() {
   const current = settings.value;
@@ -243,41 +245,41 @@ function JudgingCard() {
   const changed = Object.keys(current.overrides).length;
   return (
     <section class="card stack" aria-labelledby="strict-title">
-      <h2 id="strict-title">判定的嚴格程度</h2>
-      <div class="segmented" role="group" aria-label="嚴格程度">
+      <h2 id="strict-title">{t("setup.strictness")}</h2>
+      <div class="segmented" role="group" aria-label={t("setup.strictnessLevel")}>
         {STRICTNESS.map((option) => (
           <button
-            key={option.value}
+            key={option}
             type="button"
-            aria-pressed={current.strictness === option.value}
-            onClick={() => updateSettings({ strictness: option.value })}
+            aria-pressed={current.strictness === option}
+            onClick={() => updateSettings({ strictness: option })}
           >
-            {option.label}
+            {t(`strictness.${option}`)}
           </button>
         ))}
       </div>
       <ul class="plain stack small" style={{ gap: "8px" }}>
         <li class="row spread">
-          <span>節拍的容許誤差</span>
-          <span class="num">±{Math.round(judging.tolerance * 1000)} 毫秒</span>
+          <span>{t("setup.beatTolerance")}</span>
+          <span class="num">{t("setup.plusMinusMs", { ms: Math.round(judging.tolerance * 1000) })}</span>
         </li>
         <li class="row spread">
-          <span>單音的容許音高偏差</span>
-          <span class="num">±{judging.options.toleranceCents} 音分</span>
+          <span>{t("setup.pitchTolerance")}</span>
+          <span class="num">{t("setup.plusMinusCents", { cents: judging.options.toleranceCents })}</span>
         </li>
         <li class="row spread">
-          <span>多刷到和弦內的低音弦</span>
-          <span>不算錯</span>
+          <span>{t("setup.extraBass")}</span>
+          <span>{t("setup.notWrong")}</span>
         </li>
       </ul>
       <details>
         <summary style={{ cursor: "pointer", color: "var(--focus)" }}>
-          進階：逐項調整判定門檻{changed > 0 ? `（已改 ${changed} 項）` : ""}
+          {changed > 0 ? t("setup.advancedChanged", { count: changed }) : t("setup.advanced")}
         </summary>
         <div id="settings" class="sliders">
           {SLIDERS.map((slider) => (
             <label key={slider.key}>
-              <span>{slider.label}</span>
+              <span>{t(`threshold.${slider.key}` as MessageKey)}</span>
               <span class="num">{judging.options[slider.key]}</span>
               <input
                 type="range"
@@ -294,7 +296,7 @@ function JudgingCard() {
         </div>
         {changed > 0 && (
           <button type="button" class="button" style={{ marginTop: "12px" }} onClick={() => updateSettings({ overrides: {} })}>
-            回到「{STRICTNESS.find((option) => option.value === current.strictness)?.label}」的預設
+            {t("setup.resetTo", { strictness: t(`strictness.${current.strictness}`) })}
           </button>
         )}
       </details>
@@ -313,10 +315,10 @@ function MetronomeCard() {
   };
   return (
     <section class="card stack" aria-labelledby="metronome-title">
-      <h2 id="metronome-title">節拍器</h2>
+      <h2 id="metronome-title">{t("setup.metronome")}</h2>
       <div class="row">
         <label class="field">
-          速度（BPM）
+          {t("setup.bpm")}
           <input
             id="metro-bpm"
             type="number"
@@ -330,7 +332,7 @@ function MetronomeCard() {
           />
         </label>
         <label class="field">
-          每小節拍數
+          {t("setup.beatsPerBar")}
           <input
             id="metro-beats"
             type="number"
@@ -346,7 +348,7 @@ function MetronomeCard() {
       </div>
       <div class="row">
         <button type="button" id="metro-toggle" class={`button ${running ? "" : "primary"}`} onClick={() => (running ? stopMetronome() : startMetronome(bpm.value, beats.value))}>
-          {running ? "停止" : "開始"}
+          {t(running ? "common.stop" : "common.start")}
         </button>
         <div class={`lamp ${metronomeTick.value ? "on" : ""}`} aria-hidden="true" />
         <span id="metro-beat" class="num">
@@ -360,20 +362,20 @@ function MetronomeCard() {
 function AboutCard() {
   const version = useSignal("");
   const update = useSignal<AvailableUpdate | null>(null);
-  const text = useSignal("");
+  const text = useSignal<Message | null>(null);
   const busy = useSignal(false);
 
   const look = async (asked: boolean) => {
     busy.value = true;
     if (asked) {
-      text.value = "檢查中…";
+      text.value = { key: "update.checking" };
     }
     try {
       update.value = await findUpdate();
-      text.value = update.value === null && asked ? "已經是最新版" : "";
+      text.value = update.value === null && asked ? { key: "update.latest" } : null;
     } catch (error) {
       // Being offline is no news unless it was asked for.
-      text.value = asked ? `檢查更新失敗：${error instanceof Error ? error.message : String(error)}` : "";
+      text.value = asked ? { key: "update.checkFailed", params: { reason: reasonOf(error) } } : null;
     }
     busy.value = false;
   };
@@ -382,10 +384,13 @@ function AboutCard() {
     busy.value = true;
     try {
       await found.install((share) => {
-        text.value = share === null ? "下載中…" : `下載中… ${Math.round(share * 100)}%`;
+        text.value =
+          share === null
+            ? { key: "update.downloading" }
+            : { key: "update.downloadingShare", params: { percent: Math.round(share * 100) } };
       });
     } catch (error) {
-      text.value = `更新失敗：${error instanceof Error ? error.message : String(error)}`;
+      text.value = { key: "update.failed", params: { reason: reasonOf(error) } };
       busy.value = false;
     }
   };
@@ -402,9 +407,24 @@ function AboutCard() {
   const goal = settings.value.dailyGoalMinutes;
   return (
     <section class="card stack" aria-labelledby="about-title">
-      <h2 id="about-title">其他</h2>
+      <h2 id="about-title">{t("setup.other")}</h2>
       <label class="field">
-        每天的練習目標（分鐘）
+        {t("setup.language")}
+        <select
+          id="language"
+          value={settings.value.language}
+          onChange={(event) => updateSettings({ language: event.currentTarget.value as Language })}
+        >
+          <option value="auto">{t("setup.languageAuto")}</option>
+          {LOCALES.map((one) => (
+            <option key={one.locale} value={one.locale} lang={one.locale}>
+              {one.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label class="field">
+        {t("setup.dailyGoal")}
         <input
           type="number"
           min="5"
@@ -426,14 +446,14 @@ function AboutCard() {
             disabled={busy.value}
             onClick={() => void (update.value === null ? look(true) : install(update.value))}
           >
-            {update.value === null ? "檢查更新" : `更新到 ${update.value.version} 並重新啟動`}
+            {update.value === null ? t("update.check") : t("update.install", { version: update.value.version })}
           </button>
           <span id="update-text" class="small muted" role="status">
-            {text.value}
+            {text.value === null ? "" : say(text.value)}
           </span>
         </div>
       ) : (
-        <p class="small muted">這是瀏覽器版，重新整理頁面就是最新版。</p>
+        <p class="small muted">{t("update.browser")}</p>
       )}
     </section>
   );
@@ -443,9 +463,9 @@ export function Setup() {
   return (
     <div class="column" style={{ gap: "24px" }}>
       <header>
-        <h1>輸入與校正</h1>
+        <h1>{t("setup.title")}</h1>
         <p class="muted" style={{ marginTop: "4px" }}>
-          換了麥克風、錄音介面或耳機之後，照順序做一次。
+          {t("setup.intro")}
         </p>
       </header>
       <div class="cards">

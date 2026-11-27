@@ -14,16 +14,24 @@ export interface PassRecord {
   errors: number[];
 }
 
-/** One practice session, as it is remembered. */
-export interface SessionRecord {
-  /** Identifies the piece: an exercise id, or the id of an imported score. */
+/** What every record of practice holds, whatever was practised. */
+interface RecordBase {
+  /**
+   * Identifies what was practised: an exercise id, the id of an imported
+   * score, or {@link changesSource} for a pair of chords.
+   */
   source: string;
+  /** What it was called then. Built-in exercises are named by their id. */
   name: string;
-  mode: "wait" | "tempo";
   /** When it began, in milliseconds since the epoch. */
   startedAt: number;
   /** How long it lasted, in seconds. */
   seconds: number;
+}
+
+/** One session on a score, as it is remembered. */
+export interface SessionRecord extends RecordBase {
+  mode: "wait" | "tempo";
   /** Tempo mode: the passes that were played to the end. */
   passes: PassRecord[];
   /** Wait mode: steps in the range, steps played, steps that took retries. */
@@ -31,6 +39,27 @@ export interface SessionRecord {
   done: number;
   retried: number;
 }
+
+/** One run of counting changes between two chords, as it is remembered. */
+export interface ChangesRecord extends RecordBase {
+  mode: "changes";
+  /** The names of the two chords, in the order they were chosen. */
+  chords: [string, string];
+  /** Changes counted. */
+  count: number;
+  /** How long the run was set to last, in seconds. */
+  planned: number;
+  /** Whether it ran to the end. Only then does the count say anything. */
+  finished: boolean;
+  /** Whether every note of a chord was asked for. */
+  strict: boolean;
+}
+
+export type PracticeRecord = SessionRecord | ChangesRecord;
+
+const isSession = (record: PracticeRecord): record is SessionRecord => record.mode !== "changes";
+
+const isChanges = (record: PracticeRecord): record is ChangesRecord => record.mode === "changes";
 
 /** Share of steps that must be hit for a pass to count as mastered. */
 export const PASS_SHARE = 0.9;
@@ -49,7 +78,7 @@ function dayStart(time: number, days = 0): number {
 }
 
 /** Minutes practised on the day of `time`. */
-export function minutesOn(records: readonly SessionRecord[], time: number): number {
+export function minutesOn(records: readonly PracticeRecord[], time: number): number {
   const day = dayOf(time);
   const seconds = records
     .filter((record) => dayOf(record.startedAt) === day)
@@ -61,7 +90,7 @@ export function minutesOn(records: readonly SessionRecord[], time: number): numb
  * Days in a row with practice, counted back from today. A day without
  * practice so far does not break the row before it ends.
  */
-export function streak(records: readonly SessionRecord[], now: number): number {
+export function streak(records: readonly PracticeRecord[], now: number): number {
   const days = new Set(records.map((record) => dayOf(record.startedAt)));
   let count = 0;
   let back = days.has(dayOf(now)) ? 0 : 1;
@@ -73,7 +102,7 @@ export function streak(records: readonly SessionRecord[], now: number): number {
 }
 
 /** Minutes practised on each day of the week of `now`, Monday first. */
-export function weekMinutes(records: readonly SessionRecord[], now: number): number[] {
+export function weekMinutes(records: readonly PracticeRecord[], now: number): number[] {
   const sinceMonday = (new Date(now).getDay() + 6) % 7;
   return Array.from({ length: 7 }, (_, i) => minutesOn(records, dayStart(now, i - sinceMonday)));
 }
@@ -81,18 +110,19 @@ export function weekMinutes(records: readonly SessionRecord[], now: number): num
 const passed = (pass: PassRecord) => pass.steps > 0 && pass.hits / pass.steps >= PASS_SHARE;
 
 /** The highest speed at which a pass of the piece went well, or null. */
-export function bestSpeed(records: readonly SessionRecord[], source: string): number | null {
+export function bestSpeed(records: readonly PracticeRecord[], source: string): number | null {
   const speeds = records
+    .filter(isSession)
     .filter((record) => record.source === source)
     .flatMap((record) => record.passes.filter(passed).map((pass) => pass.speed));
   return speeds.length === 0 ? null : Math.max(...speeds);
 }
 
-/** The latest session of a piece, or null. */
-export function lastSession(
-  records: readonly SessionRecord[],
+/** The latest record of something that was practised, or null. */
+export function lastRecord(
+  records: readonly PracticeRecord[],
   source: string,
-): SessionRecord | null {
+): PracticeRecord | null {
   const own = records.filter((record) => record.source === source);
   return own.length === 0 ? null : own.reduce((a, b) => (b.startedAt > a.startedAt ? b : a));
 }
@@ -116,10 +146,10 @@ const WEAK_SHARE = 0.8;
  * The bars with the lowest share of hits over the fourteen days before
  * `now`, worst first.
  */
-export function weakBars(records: readonly SessionRecord[], now: number, limit = 3): WeakBar[] {
+export function weakBars(records: readonly PracticeRecord[], now: number, limit = 3): WeakBar[] {
   const since = dayStart(now, -14);
   const bars = new Map<string, WeakBar>();
-  for (const record of records) {
+  for (const record of records.filter(isSession)) {
     if (record.startedAt < since) {
       continue;
     }
@@ -139,21 +169,60 @@ export function weakBars(records: readonly SessionRecord[], now: number, limit =
     .slice(0, limit);
 }
 
+/**
+ * Identifies a pair of chords in the records, whichever was chosen first.
+ * Chord names hold no plus sign, so the two can be read back from it.
+ */
+export function changesSource(chords: readonly [string, string]): string {
+  return `changes:${[...chords].sort().join("+")}`;
+}
+
+/** Changes a minute that a run came to. */
+export function changesRate(record: ChangesRecord): number {
+  return Math.round((record.count * 60) / record.planned);
+}
+
+/** The runs with a pair of chords that went to the end, oldest first. */
+export function changesRuns(records: readonly PracticeRecord[], source: string): ChangesRecord[] {
+  return records
+    .filter(isChanges)
+    .filter((record) => record.source === source && record.finished)
+    .sort((a, b) => a.startedAt - b.startedAt);
+}
+
+/** The most changes a minute that a pair of chords was played at, or null. */
+export function bestChanges(records: readonly PracticeRecord[], source: string): number | null {
+  const rates = changesRuns(records, source).map(changesRate);
+  return rates.length === 0 ? null : Math.max(...rates);
+}
+
+/** The pairs of chords that were counted, most lately practised first. */
+export function changesPairs(records: readonly PracticeRecord[]): ChangesRecord[] {
+  const latest = new Map<string, ChangesRecord>();
+  for (const record of records.filter(isChanges)) {
+    const known = latest.get(record.source);
+    if (known === undefined || record.startedAt > known.startedAt) {
+      latest.set(record.source, record);
+    }
+  }
+  return [...latest.values()].sort((a, b) => b.startedAt - a.startedAt);
+}
+
 const KEY = "guitauri.history";
 
-/** Sessions that are kept; older ones are dropped. */
+/** Records that are kept; older ones are dropped. */
 const MAX_RECORDS = 1000;
 
-export function loadHistory(): SessionRecord[] {
+export function loadHistory(): PracticeRecord[] {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(stored) ? (stored as SessionRecord[]) : [];
+    return Array.isArray(stored) ? (stored as PracticeRecord[]) : [];
   } catch {
     return [];
   }
 }
 
-export function saveHistory(records: readonly SessionRecord[]): void {
+export function saveHistory(records: readonly PracticeRecord[]): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(records.slice(-MAX_RECORDS)));
   } catch {

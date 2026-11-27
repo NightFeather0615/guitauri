@@ -1,15 +1,20 @@
 /** What the screens share among themselves: where the app is, and what to practise how. */
 import { batch, signal } from "@preact/signals";
-import { bars, endPractice, openPiece, piece } from "./engine";
+import { findChord } from "../chords";
+import { bars, endChanges, endPractice, history, openPiece, piece } from "./engine";
+import { changesPairs } from "./history";
 import { EXERCISE_PIECES, listFiles, type Piece } from "./library";
 
-export type View = "today" | "library" | "practice" | "setup";
+export type View = "today" | "library" | "practice" | "changes" | "setup";
 
-const VIEWS: readonly View[] = ["today", "library", "practice", "setup"];
+const VIEWS: readonly View[] = ["today", "library", "practice", "changes", "setup"];
 
 interface Route {
   view: View;
-  /** For the practice screen: the id of the piece. */
+  /**
+   * For the practice screen, the id of the piece; for counting changes, the
+   * two chords with a plus sign between them.
+   */
   arg: string;
 }
 
@@ -84,10 +89,49 @@ export function practise(id: string, setup: Partial<Choice> = {}): void {
   location.hash = hrefTo("practice", id);
 }
 
-/** Brings the open piece in line with the address. */
+/** How the player has set the counting of chord changes up. */
+export interface ChangesChoice {
+  chords: [string, string];
+  seconds: number;
+  strict: boolean;
+}
+
+/** Begins with what was counted last, or with the first pair of the plan. */
+function firstChangesChoice(): ChangesChoice {
+  const last = changesPairs(history.value)[0];
+  return last === undefined
+    ? { chords: ["A", "D"], seconds: 60, strict: false }
+    : { chords: last.chords, seconds: last.planned, strict: last.strict };
+}
+
+export const changesChoice = signal<ChangesChoice>(firstChangesChoice());
+
+export function chooseChanges(patch: Partial<ChangesChoice>): void {
+  changesChoice.value = { ...changesChoice.value, ...patch };
+}
+
+/** Opens the counting of chord changes, set up as given. */
+export function practiseChanges(setup: Partial<ChangesChoice> = {}): void {
+  endChanges();
+  chooseChanges(setup);
+  location.hash = hrefTo("changes", changesChoice.value.chords.join("+"));
+}
+
+/** Brings what is open in line with the address. */
 async function follow(): Promise<void> {
   const next = readHash();
+  const left = route.value.view;
   route.value = next;
+  if (left === "changes" && next.view !== "changes") {
+    endChanges();
+  }
+  if (next.view === "changes") {
+    const named = next.arg.split("+");
+    if (named.length === 2 && named.every((name) => findChord(name) !== undefined) && named[0] !== named[1]) {
+      chooseChanges({ chords: [named[0], named[1]] });
+    }
+    return;
+  }
   if (next.view !== "practice") {
     return;
   }

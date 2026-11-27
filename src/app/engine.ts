@@ -7,7 +7,9 @@
 import type * as alphaTab from "@coderline/alphatab";
 import { batch, type Signal, signal } from "@preact/signals";
 import { type Capture, type ChannelChoice, encodeWav, listInputs, startCapture } from "../audio";
+import { chordPitches, findChord } from "../chords";
 import { Analyzer, type Frame } from "../dsp/analyzer";
+import { ChangeCounter } from "../dsp/changes";
 import { midiToName } from "../dsp/notes";
 import { WaitModeSession } from "../dsp/session";
 import { type TimedResult, TempoSession } from "../dsp/tempo";
@@ -16,14 +18,21 @@ import type { MatchKind } from "../dsp/verifier";
 import { measureLatency, Metronome, playClick } from "../metronome";
 import { DEFAULT_SPEED_RULE, nextSpeed, type PassPlan, planPass, summarize } from "../plan";
 import { type BarInfo, barsOf, extractSteps, type Step } from "../score";
-import { loadHistory, type PassRecord, saveHistory, type SessionRecord } from "./history";
+import {
+  changesSource,
+  loadHistory,
+  type PassRecord,
+  type PracticeRecord,
+  saveHistory,
+} from "./history";
+import type { Message } from "./i18n";
 import { loadScore, type Piece } from "./library";
 import { type Judging, judgingFor, loadSettings, saveSettings, type Settings } from "./settings";
 
 // --- Settings and history ----------------------------------------------------
 
 export const settings = signal<Settings>(loadSettings());
-export const history = signal<SessionRecord[]>(loadHistory());
+export const history = signal<PracticeRecord[]>(loadHistory());
 
 export function updateSettings(patch: Partial<Settings>): void {
   settings.value = { ...settings.value, ...patch };
@@ -32,6 +41,11 @@ export function updateSettings(patch: Partial<Settings>): void {
 
 function currentJudging(): Judging {
   return judgingFor(settings.value.strictness, settings.value.overrides);
+}
+
+/** What went wrong, in the words of whatever failed. */
+function reasonOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** Sets a signal only when the value differs, to spare the screen. */
@@ -44,8 +58,9 @@ function set<T>(target: Signal<T>, value: T): void {
 // --- Listening ---------------------------------------------------------------
 
 export const listening = signal(false);
+/** The name of the input device, or an empty string when it has none. */
 export const inputLabel = signal("");
-export const inputError = signal("");
+export const inputError = signal<Message | null>(null);
 export const channel = signal<ChannelChoice | null>(null);
 export const devices = signal<MediaDeviceInfo[]>([]);
 /** Level of the input in dBFS, rounded, or null when not listening. */
@@ -99,7 +114,7 @@ export async function listen(): Promise<boolean> {
     return true;
   }
   if (!canListen()) {
-    inputError.value = "這個頁面需要在 localhost 或 HTTPS 下開啟才能使用麥克風。";
+    inputError.value = { key: "input.needsSecure" };
     return false;
   }
   try {
@@ -116,14 +131,14 @@ export async function listen(): Promise<boolean> {
     });
   } catch (error) {
     analyzer = null;
-    inputError.value = `無法開啟麥克風：${error instanceof Error ? error.message : String(error)}`;
+    inputError.value = { key: "input.failed", params: { reason: reasonOf(error) } };
     return false;
   }
   const context = capture.context;
   batch(() => {
     listening.value = true;
-    inputError.value = "";
-    inputLabel.value = capture?.label || "麥克風";
+    inputError.value = null;
+    inputLabel.value = capture?.label ?? "";
     latencyEstimate.value = Math.round(
       ((context.outputLatency || context.baseLatency || 0) + (capture?.inputLatency ?? 0) + DETECTION) * 1000,
     );
@@ -137,6 +152,7 @@ export async function stopListening(): Promise<void> {
     return;
   }
   stopPractice();
+  stopChanges();
   const stopping = capture;
   capture = null;
   analyzer = null;
@@ -196,11 +212,12 @@ export const trackIndex = signal(0);
 /** Every step of the chosen track, and the bars of the score. */
 export const steps = signal<Step[]>([]);
 export const bars = signal<BarInfo[]>([]);
-export const pieceError = signal("");
+export const pieceError = signal<Message | null>(null);
 
 /** Opens a piece for practice, ending whatever was going on. */
 export async function openPiece(opened: Piece): Promise<void> {
   endPractice();
+  endChanges();
   try {
     const loaded = await loadScore(opened.id);
     batch(() => {
@@ -209,10 +226,10 @@ export async function openPiece(opened: Piece): Promise<void> {
       trackIndex.value = 0;
       bars.value = barsOf(loaded);
       steps.value = extractSteps(loaded, 0);
-      pieceError.value = "";
+      pieceError.value = null;
     });
   } catch (error) {
-    pieceError.value = `樂譜載入失敗：${error instanceof Error ? error.message : String(error)}`;
+    pieceError.value = { key: "piece.failed", params: { reason: reasonOf(error) } };
   }
 }
 
@@ -251,8 +268,8 @@ export interface PracticeConfig {
 /** How one step went. */
 export interface Outcome {
   kind: "hit" | "early" | "late" | "miss";
-  /** What to tell the player. */
-  text: string;
+  /** For a miss: whether something was played in its place. */
+  heard: boolean;
   /** Seconds from the beat; positive is late. Null without a timing. */
   error: number | null;
   via: MatchKind | null;
@@ -327,24 +344,23 @@ let nextPassTimer = 0;
 let sessionStartedAt = 0;
 
 function describeTimed(result: TimedResult): Outcome {
-  const base = { error: result.error, via: result.via };
+  const base = { error: result.error, via: result.via, heard: result.heard };
   if (!result.hit) {
-    return { ...base, kind: "miss", text: result.heard ? "彈錯" : "沒彈到" };
+    return { ...base, kind: "miss" };
   }
   if (result.error === null || Math.abs(result.error) <= ON_TIME) {
-    return { ...base, kind: "hit", text: "準" };
+    return { ...base, kind: "hit" };
   }
-  return result.error < 0
-    ? { ...base, kind: "early", text: "偏早" }
-    : { ...base, kind: "late", text: "偏晚" };
+  return { ...base, kind: result.error < 0 ? "early" : "late" };
 }
 
 /** Starts a session on the open piece. Returns false if it could not. */
 export async function startPractice(wanted: PracticeConfig): Promise<boolean> {
   stopRun();
+  endChanges();
   const inRange = steps.value.filter((step) => step.bar >= wanted.from && step.bar <= wanted.to);
   if (inRange.length === 0) {
-    pieceError.value = "這幾個小節沒有可彈奏的音";
+    pieceError.value = { key: "piece.noNotes" };
     return false;
   }
   if (!(await listen()) || capture === null) {
@@ -370,7 +386,7 @@ export async function startPractice(wanted: PracticeConfig): Promise<boolean> {
   pass = null;
   finishedPasses = [];
   batch(() => {
-    pieceError.value = "";
+    pieceError.value = null;
     mode.value = wanted.mode;
     rangeSteps.value = inRange;
     outcomes.value = inRange.map(() => null);
@@ -599,7 +615,7 @@ function onBlock(block: Float32Array, time: number): void {
     }
   }
   tuner.push(frame);
-  if (take !== null && running) {
+  if (take !== null && (running || changes !== null)) {
     take.start ??= frame.time - block.length / take.sampleRate;
     if (frame.time - take.start > MAX_TAKE_SECONDS) {
       take.truncated = true;
@@ -615,6 +631,9 @@ function onBlock(block: Float32Array, time: number): void {
   if (++framesHeard > 50) {
     set(noiseFloorDb, Math.round(Math.min(noiseFloorDb.value ?? Infinity, smoothedDb)));
   }
+  if (changes !== null) {
+    countChanges(changes, frame);
+  }
   if (!running) {
     return;
   }
@@ -622,7 +641,7 @@ function onBlock(block: Float32Array, time: number): void {
     const result = waitSession.push(frame);
     if (result !== null) {
       batch(() => {
-        setOutcome(result.index, { kind: "hit", text: "通過", error: null, via: result.via });
+        setOutcome(result.index, { kind: "hit", heard: true, error: null, via: result.via });
         if (result.onsets > 1) {
           retried.value++;
         }
@@ -644,6 +663,189 @@ function onBlock(block: Float32Array, time: number): void {
   }
 }
 
+// --- Counting chord changes --------------------------------------------------
+
+/** How changes between two chords are to be counted. */
+export interface ChangesConfig {
+  /** The names of the two chords. */
+  chords: [string, string];
+  /** How long to count for, in seconds. */
+  seconds: number;
+  /** Whether every note of a chord has to sound for a strum to count. */
+  strict: boolean;
+}
+
+export type ChangesPhase = "idle" | "ready" | "counting" | "finished" | "stopped";
+
+export const changesPhase = signal<ChangesPhase>("idle");
+/** How the run that is going, or the one that ended last, was set up. */
+export const changesRun = signal<ChangesConfig | null>(null);
+export const changesCount = signal(0);
+/** The chord that is due, or null before the first strum. */
+export const changesDue = signal<0 | 1 | null>(null);
+/** Seconds left of the countdown or of the run, rounded up. */
+export const changesLeft = signal(0);
+/** How much of the run is over, from 0 to 1. */
+export const changesShare = signal(0);
+
+/** Seconds of countdown before the counting begins, with a click each. */
+const COUNTDOWN = 3;
+
+/**
+ * Seconds before the counting begins from which strums are listened to. A
+ * strum a moment early is counted, and the counter knows how loud the
+ * playing is.
+ */
+const CHANGES_LEAD = 0.3;
+
+/** One run of counting changes. */
+interface ChangesGoing {
+  config: ChangesConfig;
+  counter: ChangeCounter;
+  /** Frame times at which the counting begins and ends. */
+  begins: number;
+  ends: number;
+  /** What the clicks play into; cut off to silence them. */
+  output: GainNode;
+  startedAt: number;
+}
+
+let changes: ChangesGoing | null = null;
+/** The run that ended last, for the exported sample. */
+let lastChanges: ChangesGoing | null = null;
+
+/** Starts counting changes after a countdown. Returns false if it could not. */
+export async function startChanges(wanted: ChangesConfig): Promise<boolean> {
+  const [first, second] = wanted.chords.map(findChord);
+  if (first === undefined || second === undefined || first === second) {
+    return false;
+  }
+  endPractice();
+  endChanges();
+  if (!(await listen()) || capture === null || !(await clockReady()) || clockOffset === null) {
+    return false;
+  }
+  const context = capture.context;
+  judging = currentJudging();
+  take = {
+    blocks: [],
+    sampleRate: capture.sampleRate,
+    device: capture.label,
+    startedAt: new Date(),
+    start: null,
+    onsets: [],
+    truncated: false,
+  };
+  // The clicks are pitched above what the detector listens to, so that
+  // through speakers they are not taken for strums.
+  const output = context.createGain();
+  output.connect(context.destination);
+  const firstClick = context.currentTime + 0.3;
+  for (let i = 0; i < COUNTDOWN; i++) {
+    playClick(output, firstClick + i, "beat");
+  }
+  const go = firstClick + COUNTDOWN;
+  playClick(output, go, "accent");
+  playClick(output, go + wanted.seconds, "accent");
+  playClick(output, go + wanted.seconds + 0.2, "accent");
+  const begins = go - clockOffset;
+  changes = {
+    config: wanted,
+    counter: new ChangeCounter(
+      { pitches: chordPitches(first) },
+      { pitches: chordPitches(second) },
+      judging.options,
+      { strict: wanted.strict },
+    ),
+    begins,
+    ends: begins + wanted.seconds,
+    output,
+    startedAt: Date.now(),
+  };
+  lastChanges = changes;
+  batch(() => {
+    changesRun.value = wanted;
+    changesPhase.value = "ready";
+    changesCount.value = 0;
+    changesDue.value = null;
+    changesLeft.value = COUNTDOWN;
+    changesShare.value = 0;
+    canExport.value = true;
+  });
+  return true;
+}
+
+function countChanges(going: ChangesGoing, frame: Frame): void {
+  if (frame.time >= going.ends) {
+    closeChanges(going, true);
+    return;
+  }
+  if (frame.time < going.begins - CHANGES_LEAD) {
+    return;
+  }
+  if (going.counter.push(frame)?.counted) {
+    batch(() => {
+      changesCount.value = going.counter.count;
+      changesDue.value = going.counter.due;
+    });
+  }
+}
+
+/** Ends a run and writes it into the history if it came to anything. */
+function closeChanges(going: ChangesGoing, finished: boolean): void {
+  changes = null;
+  if (!finished) {
+    going.output.disconnect();
+  }
+  const seconds = (Date.now() - going.startedAt) / 1000;
+  if (finished || going.counter.count > 0 || seconds >= 15) {
+    const { chords } = going.config;
+    history.value = [
+      ...history.value,
+      {
+        source: changesSource(chords),
+        name: `${chords[0]} ↔ ${chords[1]}`,
+        mode: "changes",
+        startedAt: going.startedAt,
+        seconds: Math.round(seconds),
+        chords,
+        count: going.counter.count,
+        planned: going.config.seconds,
+        finished,
+        strict: going.counter.strict,
+      },
+    ];
+    saveHistory(history.value);
+  }
+  batch(() => {
+    changesPhase.value = finished ? "finished" : "stopped";
+    changesCount.value = going.counter.count;
+    changesLeft.value = 0;
+  });
+}
+
+/** Stops the run where it is. What was counted is kept. */
+export function stopChanges(): void {
+  if (changes !== null) {
+    closeChanges(changes, false);
+  }
+}
+
+/** Stops and clears the run, as when the screen is left. */
+export function endChanges(): void {
+  stopChanges();
+  if (lastChanges !== null) {
+    lastChanges = null;
+    take = null;
+    canExport.value = false;
+  }
+  batch(() => {
+    changesPhase.value = "idle";
+    changesCount.value = 0;
+    changesDue.value = null;
+  });
+}
+
 // --- Latency -----------------------------------------------------------------
 
 /** A measurement of latency in progress. */
@@ -651,14 +853,14 @@ let calibrating: { clicks: number[]; attacks: number[] } | null = null;
 
 export const calibrationRunning = signal(false);
 /** What the latest measurement of latency came to, for the player. */
-export const calibrationText = signal("");
+export const calibrationNote = signal<Message | null>(null);
 
 /**
  * Measures the latency with eight clicks. Through speakers the microphone
  * hears the clicks themselves; with headphones the player plucks along.
  */
 export async function calibrate(): Promise<void> {
-  if (calibrating !== null || phase.value === "countIn" || phase.value === "playing") {
+  if (calibrating !== null || phase.value === "countIn" || phase.value === "playing" || changes !== null) {
     return;
   }
   if (!(await listen()) || capture === null || !(await clockReady())) {
@@ -675,26 +877,26 @@ export async function calibrate(): Promise<void> {
   }
   batch(() => {
     calibrationRunning.value = true;
-    calibrationText.value = "校正中…";
+    calibrationNote.value = { key: "latency.measuring" };
   });
   await new Promise((done) => setTimeout(done, (1 + 8 * 0.6 + 0.3) * 1000));
   calibrationRunning.value = false;
   if (calibrating !== measuring) {
-    calibrationText.value = "";
+    calibrationNote.value = null;
     return;
   }
   calibrating = null;
   const measured = measureLatency(clicks, measuring.attacks);
   if (measured === null) {
-    calibrationText.value = "聽到的次數不夠。用喇叭請調大音量；用耳機請跟著每一聲撥弦。";
+    calibrationNote.value = { key: "latency.tooFew" };
     return;
   }
   const latency = Math.round(measured.latency * 1000);
   updateSettings({ latencyMs: latency });
-  const spread = Math.round(measured.spread * 1000);
-  calibrationText.value =
-    `量到 ${latency} 毫秒（8 聲中聽到 ${measured.heard} 聲，上下差 ${spread} 毫秒` +
-    `${measured.spread <= 0.03 ? "" : "，每次差很多，建議再量一次"}）`;
+  calibrationNote.value = {
+    key: measured.spread <= 0.03 ? "latency.measured" : "latency.measuredUneven",
+    params: { latency, heard: measured.heard, spread: Math.round(measured.spread * 1000) },
+  };
 }
 
 // --- Metronome ---------------------------------------------------------------
@@ -781,6 +983,15 @@ function tick(): void {
   if (running && pass !== null) {
     followPass(pass);
   }
+  const going = changes;
+  if (going !== null) {
+    const counting = frame.time >= going.begins;
+    batch(() => {
+      set(changesPhase, counting ? "counting" : "ready");
+      set(changesLeft, Math.max(0, Math.ceil((counting ? going.ends : going.begins) - frame.time)));
+      set(changesShare, counting ? Math.min(1, (frame.time - going.begins) / going.config.seconds) : 0);
+    });
+  }
 }
 
 if (typeof requestAnimationFrame === "function") {
@@ -802,8 +1013,7 @@ function buildReport(recorded: Take, note: string) {
   const describe = (list: Step[]) =>
     list.map((step, index) => ({ index, label: step.label, pitches: step.pitches, legato: step.legato }));
   const common = {
-    source: piece.value?.id ?? "",
-    exerciseName: piece.value?.name ?? "",
+    source: lastChanges === null ? (piece.value?.id ?? "") : changesSource(lastChanges.config.chords),
     note,
     startedAt: recorded.startedAt.toISOString(),
     device: recorded.device,
@@ -816,6 +1026,28 @@ function buildReport(recorded: Take, note: string) {
     onsetsSeconds: recorded.onsets.map((time) => round(time, 3)),
     steps: describe(rangeSteps.value),
   };
+  if (lastChanges !== null) {
+    const { config, counter, begins, ends } = lastChanges;
+    return {
+      ...common,
+      mode: "changes",
+      chords: config.chords.map((name) => {
+        const chord = findChord(name);
+        return { name, pitches: chord === undefined ? [] : chordPitches(chord) };
+      }),
+      strict: counter.strict,
+      beginsAtSeconds: round(begins - start, 3),
+      endsAtSeconds: round(ends - start, 3),
+      count: counter.count,
+      // Every strum that was told to be one of the two chords, 0 or 1.
+      events: counter.events.map((event) => ({
+        strumAtSeconds: round(event.strum - start, 3),
+        judgedAtSeconds: round(event.time - start, 3),
+        chord: event.chord,
+        counted: event.counted,
+      })),
+    };
+  }
   if (mode.value === "tempo") {
     const all = pass !== null && !finishedPasses.includes(pass) ? [...finishedPasses, pass] : finishedPasses;
     return {
@@ -880,8 +1112,13 @@ export function exportSample(note: string): void {
   if (take === null) {
     return;
   }
-  const source = (piece.value?.kind === "exercise" ? piece.value.id : (piece.value?.name ?? "score"))
-    .replace(/[^\p{L}\p{N}_-]+/gu, "-");
+  const subject =
+    lastChanges !== null
+      ? `changes-${lastChanges.config.chords.join("-")}`
+      : piece.value?.kind === "exercise"
+        ? piece.value.id
+        : (piece.value?.name ?? "score");
+  const source = subject.replace(/[^\p{L}\p{N}_-]+/gu, "-");
   const t = take.startedAt;
   const pad = (value: number) => String(value).padStart(2, "0");
   const name =

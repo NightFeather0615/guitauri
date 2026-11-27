@@ -1,38 +1,47 @@
 import { useSignal } from "@preact/signals";
 import { useRef } from "preact/hooks";
 import { history } from "../engine";
-import { bestSpeed, dayOf, lastSession, type SessionRecord } from "../history";
-import { addFile, EXERCISE_PIECES, type Piece, removeFile } from "../library";
-import { files, practise, refreshFiles } from "../store";
+import {
+  bestChanges,
+  bestSpeed,
+  changesPairs,
+  dayOf,
+  lastRecord,
+  type PracticeRecord,
+} from "../history";
+import { t } from "../i18n";
+import { addFile, EXERCISE_PIECES, nameOf, type Piece, removeFile } from "../library";
+import { files, hrefTo, practise, practiseChanges, refreshFiles } from "../store";
 
-/** When a piece was last practised, in words. */
-function lastPractised(records: readonly SessionRecord[], id: string, now: number): string {
-  const last = lastSession(records, id);
+/** When something was last practised, in words. */
+function lastPractised(records: readonly PracticeRecord[], id: string, now: number): string {
+  const last = lastRecord(records, id);
   if (last === null) {
     return "—";
   }
   const days = Math.round(
     (new Date(dayOf(now)).getTime() - new Date(dayOf(last.startedAt)).getTime()) / 86400000,
   );
-  return days <= 0 ? "今天" : days === 1 ? "昨天" : `${days} 天前`;
+  return days <= 0 ? t("library.today") : days === 1 ? t("library.yesterday") : t("library.daysAgo", { days });
 }
 
 function Row({ piece, onRemove }: { piece: Piece; onRemove?: () => void }) {
   const records = history.value;
   const best = bestSpeed(records, piece.id);
-  const practised = lastSession(records, piece.id) !== null;
+  const practised = lastRecord(records, piece.id) !== null;
+  const name = nameOf(piece.id, piece.name);
   return (
     <tr>
-      <th scope="row">{piece.name}</th>
+      <th scope="row">{name}</th>
       <td>
         {best === null ? (
-          <span class="muted">{practised ? "還沒有一輪命中九成" : "還沒練過"}</span>
+          <span class="muted">{t(practised ? "library.noGoodPass" : "library.never")}</span>
         ) : (
           <div class="row" style={{ gap: "10px" }}>
             <div class="meter" style={{ width: "72px" }} aria-hidden="true">
               <div style={{ width: `${Math.min(100, best)}%`, background: best >= 100 ? "var(--hit-fill)" : undefined }} />
             </div>
-            <span class="num">{best}% 速度</span>
+            <span class="num">{t("library.bestSpeed", { speed: best })}</span>
           </div>
         )}
       </td>
@@ -40,12 +49,12 @@ function Row({ piece, onRemove }: { piece: Piece; onRemove?: () => void }) {
       <td>
         <div class="row" style={{ justifyContent: "flex-end", gap: "8px" }}>
           {onRemove !== undefined && (
-            <button type="button" class="button" aria-label={`移除 ${piece.name}`} onClick={onRemove}>
-              移除
+            <button type="button" class="button" aria-label={t("library.removeItem", { name })} onClick={onRemove}>
+              {t("library.remove")}
             </button>
           )}
-          <button type="button" class="button" aria-label={`練習 ${piece.name}`} onClick={() => practise(piece.id)}>
-            練習
+          <button type="button" class="button" aria-label={t("library.practiseItem", { name })} onClick={() => practise(piece.id)}>
+            {t("library.practise")}
           </button>
         </div>
       </td>
@@ -58,11 +67,11 @@ function Table({ pieces, removable }: { pieces: Piece[]; removable: boolean }) {
     <table>
       <thead>
         <tr>
-          <th scope="col">名稱</th>
-          <th scope="col">最佳成績</th>
-          <th scope="col">上次練習</th>
+          <th scope="col">{t("library.name")}</th>
+          <th scope="col">{t("library.best")}</th>
+          <th scope="col">{t("library.last")}</th>
           <th scope="col">
-            <span class="sr-only">動作</span>
+            <span class="sr-only">{t("library.actions")}</span>
           </th>
         </tr>
       </thead>
@@ -85,18 +94,62 @@ function Table({ pieces, removable }: { pieces: Piece[]; removable: boolean }) {
   );
 }
 
+/** Practice that is not played from a score. */
+function Drills() {
+  const records = history.value;
+  const pairs = changesPairs(records);
+  return (
+    <section class="stack" aria-labelledby="drills-title">
+      <h2 id="drills-title">{t("library.drills")}</h2>
+      <div class="card row" style={{ alignItems: "flex-start" }}>
+        <div class="grow stack" style={{ gap: "8px" }}>
+          <div style={{ fontSize: "16px", fontWeight: 700 }}>{t("changes.title")}</div>
+          <div class="small muted">{t("changes.intro")}</div>
+          {pairs.length === 0 ? (
+            <div class="small muted">{t("changes.noPairs")}</div>
+          ) : (
+            <ul class="plain row" style={{ gap: "8px" }} aria-label={t("changes.pairs", { count: pairs.length })}>
+              {pairs.slice(0, 6).map((pair) => {
+                const best = bestChanges(records, pair.source);
+                return (
+                  <li key={pair.source}>
+                    <a
+                      class="chip"
+                      href={hrefTo("changes", pair.chords.join("+"))}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        practiseChanges({ chords: pair.chords });
+                      }}
+                    >
+                      <b>{pair.chords.join(" ↔ ")}</b>
+                      {best !== null && <span class="num muted">{t("changes.rate", { rate: best })}</span>}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+        <a id="open-changes" class="button primary" href={hrefTo("changes")}>
+          {t("changes.open")}
+        </a>
+      </div>
+    </section>
+  );
+}
+
 export function Library() {
   const input = useRef<HTMLInputElement>(null);
   const over = useSignal(false);
-  const error = useSignal("");
+  const error = useSignal<{ name: string; reason: string } | null>(null);
 
   const importFiles = async (list: FileList | null) => {
-    error.value = "";
+    error.value = null;
     for (const file of list ?? []) {
       try {
         await addFile(file.name, await file.arrayBuffer());
       } catch (reason) {
-        error.value = `「${file.name}」讀不出來：${reason instanceof Error ? reason.message : String(reason)}`;
+        error.value = { name: file.name, reason: reason instanceof Error ? reason.message : String(reason) };
       }
     }
     await refreshFiles();
@@ -105,12 +158,12 @@ export function Library() {
   return (
     <div class="column">
       <header class="row">
-        <h1 class="grow">曲庫</h1>
+        <h1 class="grow">{t("nav.library")}</h1>
         <button type="button" class="button primary" onClick={() => input.current?.click()}>
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />
           </svg>
-          匯入樂譜
+          {t("library.import")}
         </button>
         <input
           ref={input}
@@ -126,9 +179,15 @@ export function Library() {
         />
       </header>
 
+      <Drills />
+
       <section class="stack" aria-labelledby="mine-title">
-        <h2 id="mine-title">我的樂譜</h2>
-        {error.value !== "" && <div class="message" role="alert">{error.value}</div>}
+        <h2 id="mine-title">{t("library.mine")}</h2>
+        {error.value !== null && (
+          <div class="message" role="alert">
+            {t("library.unreadable", error.value)}
+          </div>
+        )}
         {files.value.length > 0 && (
           <div class="card table-scroll">
             <Table pieces={files.value} removable />
@@ -149,17 +208,15 @@ export function Library() {
             void importFiles(event.dataTransfer?.files ?? null);
           }}
         >
-          <div style={{ fontWeight: 500 }}>把樂譜檔拖到這裡，或按「匯入樂譜」</div>
-          <div class="small muted">
-            支援 Guitar Pro（.gp、.gp5、.gpx）與 MusicXML。樂譜只存在這台裝置上。匯入後可以選音軌、只練其中幾個小節。
-          </div>
+          <div style={{ fontWeight: 500 }}>{t("library.dropTitle")}</div>
+          <div class="small muted">{t("library.dropNote")}</div>
         </div>
       </section>
 
       <section class="card table-scroll" aria-labelledby="basics-title">
         <div class="row spread" style={{ padding: "18px 20px 6px" }}>
-          <h2 id="basics-title">基礎練習</h2>
-          <span class="small muted">{EXERCISE_PIECES.length} 首</span>
+          <h2 id="basics-title">{t("library.basics")}</h2>
+          <span class="small muted">{t("library.count", { count: EXERCISE_PIECES.length })}</span>
         </div>
         <Table pieces={EXERCISE_PIECES} removable={false} />
       </section>

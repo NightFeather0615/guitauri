@@ -1,9 +1,67 @@
 import { history, settings } from "../engine";
-import { bestSpeed, lastSession, minutesOn, streak, weakBars, weekMinutes } from "../history";
-import { hrefTo, practise } from "../store";
-import { planToday } from "../today";
+import {
+  bestChanges,
+  bestSpeed,
+  minutesOn,
+  type PracticeRecord,
+  streak,
+  weakBars,
+  weekMinutes,
+} from "../history";
+import { locale, say, t } from "../i18n";
+import { nameOf } from "../library";
+import { hrefTo, practise, practiseChanges } from "../store";
+import { type PlanItem, planToday } from "../today";
 
-const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
+/** The days of a week, Monday first, as the language names them. */
+function weekdays(style: "narrow" | "long"): string[] {
+  const format = new Intl.DateTimeFormat(locale.value, { weekday: style });
+  // The first of January 2024 was a Monday.
+  return Array.from({ length: 7 }, (_, i) => format.format(new Date(2024, 0, 1 + i)));
+}
+
+function planName(item: PlanItem): string {
+  return item.chords === undefined ? nameOf(item.source, item.source) : item.chords.join(" ↔ ");
+}
+
+function startItem(item: PlanItem): void {
+  if (item.mode === "changes") {
+    practiseChanges({ chords: item.chords, seconds: item.seconds });
+  } else {
+    practise(item.source, { mode: item.mode, speed: item.speed, loop: item.loop, autoSpeed: true });
+  }
+}
+
+/** The card that takes the player back to what was practised last. */
+function Resume({ records, latest }: { records: readonly PracticeRecord[]; latest: PracticeRecord }) {
+  let detail: string;
+  let resume: () => void;
+  if (latest.mode === "changes") {
+    const best = bestChanges(records, latest.source);
+    detail = best === null ? "" : t("today.bestChanges", { rate: best });
+    resume = () => practiseChanges({ chords: latest.chords });
+  } else {
+    const best = bestSpeed(records, latest.source);
+    detail =
+      (best === null ? t("today.noGoodPass") : t("today.bestSpeed", { speed: best })) +
+      (latest.mode === "wait" ? ` · ${t("today.lastWait")}` : "");
+    resume = () => practise(latest.source, best === null ? {} : { mode: "tempo", speed: best, loop: true });
+  }
+  return (
+    <section class="card row" aria-labelledby="resume-title">
+      <div class="grow">
+        <h2 id="resume-title" class="small muted" style={{ fontWeight: 500, fontSize: "13px" }}>
+          {t("today.resume")}
+        </h2>
+        <div style={{ fontSize: "18px", fontWeight: 700 }}>{nameOf(latest.source, latest.name)}</div>
+        <div class="small muted">{detail}</div>
+      </div>
+      <button type="button" class="button" onClick={resume}>
+        {t("today.continue")}
+      </button>
+    </section>
+  );
+}
 
 export function Today() {
   const now = Date.now();
@@ -17,30 +75,29 @@ export function Today() {
   const today = (new Date(now).getDay() + 6) % 7;
   const weak = weakBars(records, now);
   const latest = records.length === 0 ? null : records.reduce((a, b) => (b.startedAt > a.startedAt ? b : a));
-  const latestBest = latest === null ? null : bestSpeed(records, latest.source);
-  const date = new Date(now);
+  const letters = weekdays("narrow");
+  const names = weekdays("long");
+  const date = new Intl.DateTimeFormat(locale.value, { month: "long", day: "numeric", weekday: "long" });
 
   return (
     <div class="column" style={{ gap: "24px" }}>
       <header class="row" style={{ alignItems: "flex-end" }}>
         <div class="grow">
-          <div class="small muted">
-            {date.getMonth() + 1} 月 {date.getDate()} 日 星期{WEEKDAYS[today]}
-          </div>
-          <h1>今日練習</h1>
+          <div class="small muted">{date.format(now)}</div>
+          <h1>{t("today.title")}</h1>
         </div>
         <div class="row" style={{ gap: "28px" }}>
           <div>
             <div class="figure">
-              {minutes} <small class="muted">/ {goal} 分鐘</small>
+              {minutes} <small class="muted">{t("today.ofGoal", { goal })}</small>
             </div>
-            <div class="small muted">今天已經練了</div>
+            <div class="small muted">{t("today.practised")}</div>
           </div>
           <div>
             <div class="figure">
-              {streak(records, now)} <small class="muted">天</small>
+              {streak(records, now)} <small class="muted">{t("today.days")}</small>
             </div>
-            <div class="small muted">連續練習</div>
+            <div class="small muted">{t("today.streak")}</div>
           </div>
         </div>
       </header>
@@ -48,74 +105,86 @@ export function Today() {
       <div class="cards" style={{ alignItems: "flex-start" }}>
         <section class="card" style={{ flex: "2 1 520px" }} aria-labelledby="plan-title">
           <div class="row spread">
-            <h2 id="plan-title">今天的計畫</h2>
-            <span class="small muted">約 {plan.reduce((sum, item) => sum + item.minutes, 0)} 分鐘 · 依練習紀錄排定</span>
+            <h2 id="plan-title">{t("today.plan")}</h2>
+            <span class="small muted">
+              {t("today.planNote", { minutes: plan.reduce((sum, item) => sum + item.minutes, 0) })}
+            </span>
           </div>
           <ol class="plain plan" style={{ marginTop: "14px" }}>
-            {plan.map((item, i) => (
-              <li key={item.source}>
-                <div class={`badge ${item.done ? "done" : i === next ? "next" : ""}`} aria-hidden="true">
-                  {item.done ? "✓" : i + 1}
-                </div>
-                <div class="grow">
-                  <div style={{ fontSize: "16px", fontWeight: 500 }}>{item.name}</div>
-                  <div class="small muted">{item.detail}</div>
-                </div>
-                <div class="num small muted" style={{ minWidth: "56px" }}>
-                  {item.minutes} 分鐘
-                </div>
-                {item.done && <span class="small good">{item.result}</span>}
-                <button
-                  type="button"
-                  class={`button ${i === next ? "primary" : ""}`}
-                  aria-label={`${item.done ? "再練" : "開始"} ${item.name}`}
-                  onClick={() => practise(item.source, { mode: item.mode, speed: item.speed, loop: item.loop, autoSpeed: true })}
-                >
-                  {item.done ? "再練" : "開始"}
-                </button>
-              </li>
-            ))}
+            {plan.map((item, i) => {
+              const name = planName(item);
+              return (
+                <li key={item.source}>
+                  <div class={`badge ${item.done ? "done" : i === next ? "next" : ""}`} aria-hidden="true">
+                    {item.done ? "✓" : i + 1}
+                  </div>
+                  <div class="grow">
+                    <div style={{ fontSize: "16px", fontWeight: 500 }}>{name}</div>
+                    <div class="small muted">{say(item.detail)}</div>
+                  </div>
+                  <div class="num small muted" style={{ minWidth: "56px" }}>
+                    {t("today.minutes", { minutes: item.minutes })}
+                  </div>
+                  {item.result !== null && <span class="small good">{say(item.result)}</span>}
+                  <button
+                    type="button"
+                    class={`button ${i === next ? "primary" : ""}`}
+                    aria-label={t(item.done ? "today.againItem" : "today.startItem", { name })}
+                    onClick={() => startItem(item)}
+                  >
+                    {t(item.done ? "today.again" : "today.start")}
+                  </button>
+                </li>
+              );
+            })}
           </ol>
         </section>
 
         <div class="stack" style={{ flex: "1 1 300px", gap: "20px" }}>
           <section class="card stack" aria-labelledby="week-title">
-            <h2 id="week-title">這一週</h2>
-            <div class="week" role="img" aria-label={`本週每天的練習分鐘數：${week.map((value, i) => `週${WEEKDAYS[i]} ${Math.round(value)}`).join("，")}`}>
+            <h2 id="week-title">{t("today.week")}</h2>
+            <div
+              class="week"
+              role="img"
+              aria-label={t("today.weekLabel", {
+                days: week.map((value, i) => `${names[i]} ${Math.round(value)}`).join(", "),
+              })}
+            >
               {week.map((value, i) => (
                 <div key={i}>
                   <div
                     class={`bar ${i === today ? "today" : value >= goal ? "met" : ""}`}
                     style={{ height: `${(value / tallest) * 100}%` }}
                   />
-                  {WEEKDAYS[i]}
+                  {letters[i]}
                 </div>
               ))}
             </div>
             <div class="small muted">
-              目標每天 {goal} 分鐘。本週達標 {week.filter((value) => value >= goal).length} 天。
+              {t("today.goalNote", { goal, days: week.filter((value) => value >= goal).length })}
             </div>
           </section>
 
           <section class="card stack" aria-labelledby="weak-title">
-            <h2 id="weak-title">需要加強</h2>
+            <h2 id="weak-title">{t("today.weak")}</h2>
             {weak.length === 0 ? (
-              <p class="small muted">用節拍模式練過幾輪之後，常彈錯的小節會列在這裡。</p>
+              <p class="small muted">{t("today.weakEmpty")}</p>
             ) : (
               <ul class="plain stack" style={{ gap: "12px" }}>
                 {weak.map((bar) => (
                   <li key={`${bar.source}-${bar.bar}`}>
-                    <a href={hrefTo("practice", bar.source)} onClick={(event) => {
-                      event.preventDefault();
-                      practise(bar.source, { mode: "tempo", from: bar.bar - 1, to: bar.bar - 1, loop: true });
-                    }}>
+                    <a
+                      href={hrefTo("practice", bar.source)}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        practise(bar.source, { mode: "tempo", from: bar.bar - 1, to: bar.bar - 1, loop: true });
+                      }}
+                    >
                       <div style={{ fontWeight: 500 }}>
-                        {bar.name} 第 {bar.bar} 小節
+                        {t("today.weakBar", { name: nameOf(bar.source, bar.name), bar: bar.bar })}
                       </div>
                     </a>
-                    <div class="small muted">
-                      最近兩週 {bar.steps} 個音命中 {bar.hits} 個
-                    </div>
+                    <div class="small muted">{t("today.weakDetail", { hits: bar.hits, steps: bar.steps })}</div>
                   </li>
                 ))}
               </ul>
@@ -124,23 +193,7 @@ export function Today() {
         </div>
       </div>
 
-      {latest !== null && (
-        <section class="card row" aria-labelledby="resume-title">
-          <div class="grow">
-            <h2 id="resume-title" class="small muted" style={{ fontWeight: 500, fontSize: "13px" }}>
-              接著上次
-            </h2>
-            <div style={{ fontSize: "18px", fontWeight: 700 }}>{latest.name}</div>
-            <div class="small muted">
-              {latestBest === null ? "還沒有一輪命中九成" : `最佳速度 ${latestBest}%`}
-              {lastSession(records, latest.source)?.mode === "wait" ? " · 上次用等待模式" : ""}
-            </div>
-          </div>
-          <button type="button" class="button" onClick={() => practise(latest.source, latestBest === null ? {} : { mode: "tempo", speed: latestBest, loop: true })}>
-            繼續練
-          </button>
-        </section>
-      )}
+      {latest !== null && <Resume records={records} latest={latest} />}
     </div>
   );
 }

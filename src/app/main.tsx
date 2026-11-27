@@ -1,17 +1,25 @@
+import { effect } from "@preact/signals";
 import { render } from "preact";
-import { piece, refreshDevices } from "./engine";
+import { piece, refreshDevices, settings } from "./engine";
+import { locale, type MessageKey, resolveLocale, t } from "./i18n";
 import { hrefTo, route, startStore, type View } from "./store";
+import { Changes } from "./views/Changes";
 import { Library } from "./views/Library";
 import { Practice } from "./views/Practice";
 import { Setup } from "./views/Setup";
 import { Today } from "./views/Today";
-// Numerals and Latin text; Chinese falls back to the fonts of the system,
-// so that the app asks nothing of the network.
+// Numerals and Latin text; other scripts fall back to the fonts of the
+// system, so that the app asks nothing of the network.
 import "@fontsource/space-grotesk/500.css";
 import "@fontsource/space-grotesk/700.css";
 import "./app.css";
 
-const ICONS: Record<View, preact.JSX.Element> = {
+/** The screens that the rail leads to. */
+type Destination = Exclude<View, "changes">;
+
+const DESTINATIONS: readonly Destination[] = ["today", "library", "practice", "setup"];
+
+const ICONS: Record<Destination, preact.JSX.Element> = {
   today: (
     <>
       <rect x="3" y="5" width="18" height="16" rx="2" />
@@ -35,19 +43,13 @@ const ICONS: Record<View, preact.JSX.Element> = {
   ),
 };
 
-const LABELS: Record<View, string> = {
-  today: "今日",
-  library: "曲庫",
-  practice: "練習",
-  setup: "設定",
-};
-
 function Rail() {
-  const current = route.value.view;
+  // Counting chord changes is reached from the library.
+  const current = route.value.view === "changes" ? "library" : route.value.view;
   return (
-    <nav class="rail" aria-label="主要導覽">
+    <nav class="rail" aria-label={t("nav.label")}>
       <div class="brand">Guitauri</div>
-      {(Object.keys(LABELS) as View[]).map((view) => (
+      {DESTINATIONS.map((view) => (
         <a
           key={view}
           href={hrefTo(view, view === "practice" ? (piece.value?.id ?? "") : "")}
@@ -56,7 +58,7 @@ function Rail() {
           <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             {ICONS[view]}
           </svg>
-          {LABELS[view]}
+          {t(`nav.${view}` as MessageKey)}
         </a>
       ))}
     </nav>
@@ -72,11 +74,19 @@ function App() {
         {view === "today" && <Today />}
         {view === "library" && <Library />}
         {view === "practice" && <Practice />}
+        {view === "changes" && <Changes />}
         {view === "setup" && <Setup />}
       </main>
     </div>
   );
 }
+
+// The interface follows the language that is set, and says so to the page,
+// which picks fonts and hyphenation by it.
+effect(() => {
+  locale.value = resolveLocale(settings.value.language, navigator.languages);
+  document.documentElement.lang = locale.value;
+});
 
 const root = document.getElementById("app");
 if (root !== null) {

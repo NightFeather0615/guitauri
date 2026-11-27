@@ -1,19 +1,29 @@
 import * as alphaTab from "@coderline/alphatab";
 import { EXERCISES } from "../exercises";
+import { type MessageKey, t } from "./i18n";
 
 /** Something to practise: a built-in exercise or an imported score. */
 export interface Piece {
   /** An exercise id, or `file:` and a random id for an imported score. */
   id: string;
+  /** The name of an imported score. Exercises are named by {@link nameOf}. */
   name: string;
   kind: "exercise" | "file";
 }
 
 export const EXERCISE_PIECES: Piece[] = EXERCISES.map((exercise) => ({
   id: exercise.id,
-  name: exercise.name,
+  name: "",
   kind: "exercise",
 }));
+
+/**
+ * What something that is practised is called: a built-in exercise in the
+ * language of the interface, anything else by the name it was stored under.
+ */
+export function nameOf(id: string, stored: string): string {
+  return EXERCISES.some((exercise) => exercise.id === id) ? t(`exercise.${id}` as MessageKey) : stored;
+}
 
 /** An imported score as it is stored. */
 interface StoredFile {
@@ -93,7 +103,7 @@ export async function loadScore(id: string): Promise<alphaTab.model.Score> {
   }
   const file = await withStore<StoredFile | undefined>("readonly", (store) => store.get(id));
   if (file === undefined) {
-    throw new Error("找不到這份樂譜");
+    throw new Error("the score is not in the library any more");
   }
   return parse(new Uint8Array(file.bytes));
 }
