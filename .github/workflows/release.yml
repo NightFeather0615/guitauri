@@ -47,11 +47,13 @@ jobs:
       - name: Check that the tag matches the version
         shell: bash
         run: |
-          version="$(node -p "require('./package.json').version")"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match version $version in package.json" >&2
-            exit 1
-          fi
+          for file in package.json src-tauri/tauri.conf.json; do
+            version="$(node -p "require('./$file').version")"
+            if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match version $version in $file"
+              exit 1
+            fi
+          done
 
       - run: pnpm test
 

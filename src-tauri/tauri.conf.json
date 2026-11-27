@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Guitauri",
-  "version": "../package.json",
+  "version": "0.1.0",
   "identifier": "cc.nightfeather.guitauri",
   "build": {
     "frontendDist": "../dist",

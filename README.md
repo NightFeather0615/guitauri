@@ -49,7 +49,8 @@ export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 
 發佈新版：
 
-1.  修改 `package.json` 的 `version`，提交。
+1.  把 `src-tauri/tauri.conf.json` 與 `package.json` 的 `version` 改成新版號，
+    提交。程式的版本以前者為準。
 1.  打上同名的標籤並推送：`git tag v0.2.0 && git push origin main v0.2.0`。
 1.  GitHub Actions（`.github/workflows/release.yml`）會跑測試、建置 Windows
     安裝檔、簽章，並發佈成 release，連同 updater 讀取的 `latest.json`。
