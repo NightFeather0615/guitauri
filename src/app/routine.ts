@@ -9,6 +9,7 @@
  * range, and links that lead to the web and nowhere else.
  */
 import { findChord } from "../chords";
+import { readChordCheck } from "../exercises";
 
 /**
  * Something to read or watch alongside what is practised: a lesson, a
@@ -57,6 +58,12 @@ export interface PieceItem extends ItemBase {
   /** Tempo mode: the speed to begin at, in percent, and whether to loop. */
   speed: number;
   loop: boolean;
+  /**
+   * For the check of a chord: whether the chord is the player's to choose
+   * each time, such as the one that goes worst. The piece is then where to
+   * begin, and the check of any chord is the item practised.
+   */
+  choose: boolean;
 }
 
 /** Counting the changes between two chords. */
@@ -65,6 +72,12 @@ export interface ChangesItem extends ItemBase {
   chords: [string, string];
   seconds: number;
   strict: boolean;
+  /**
+   * Whether the two chords are the player's to choose each time, such as
+   * the slowest pair. The chords are then where to begin, and changes
+   * between any two are the item practised.
+   */
+  choose: boolean;
 }
 
 /** Practice that the app does not judge: the time is kept, nothing more. */
@@ -313,6 +326,7 @@ function readItem(value: unknown, taken: Set<string>): RoutineItem | null {
       mode: fields.mode === "tempo" ? "tempo" : "wait",
       speed: whole(fields.speed, 20, 200, 100),
       loop: fields.loop === true,
+      choose: fields.choose === true && readChordCheck(piece) !== undefined,
     };
   }
   if (fields.kind === "changes") {
@@ -326,6 +340,7 @@ function readItem(value: unknown, taken: Set<string>): RoutineItem | null {
       chords,
       seconds: whole(fields.seconds, 10, 600, 60),
       strict: fields.strict === true,
+      choose: fields.choose === true,
     };
   }
   if (fields.kind === "timed") {
@@ -376,10 +391,10 @@ export function readRoutines(stored: unknown): Routines {
 export function newItem(kind: RoutineItem["kind"], piece: string): RoutineItem {
   const base = { id: newId(), title: "", note: "", references: [] };
   if (kind === "piece") {
-    return { ...base, kind, minutes: 5, piece, pieceName: "", mode: "wait", speed: 100, loop: true };
+    return { ...base, kind, minutes: 5, piece, pieceName: "", mode: "wait", speed: 100, loop: true, choose: false };
   }
   if (kind === "changes") {
-    return { ...base, kind, minutes: 2, chords: ["A", "D"], seconds: 60, strict: false };
+    return { ...base, kind, minutes: 2, chords: ["A", "D"], seconds: 60, strict: false, choose: false };
   }
   return { ...base, kind, minutes: 5, bpm: null };
 }

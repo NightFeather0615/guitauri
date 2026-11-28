@@ -10,6 +10,7 @@ import {
   changesSource,
   minutesOn,
   type PassRecord,
+  type PracticeRecord,
   type SessionRecord,
   streak,
   type TimedRecord,
@@ -320,6 +321,7 @@ describe("routines", () => {
             mode: "tempo",
             speed: 70,
             loop: true,
+            choose: false,
           },
           {
             id: "a-d",
@@ -331,6 +333,7 @@ describe("routines", () => {
             chords: ["A", "D"],
             seconds: 30,
             strict: true,
+            choose: false,
           },
           { id: "strum", kind: "timed", title: "Strum along", minutes: 5, note: "", references: [], bpm: 90 },
         ],
@@ -585,6 +588,32 @@ describe("routines", () => {
     expect(nameOf("chord-check:G", "")).not.toContain("320003");
   });
 
+  test("the chords of an item can be left to the player", () => {
+    const items = [
+      { kind: "changes", chords: ["A", "Dm"], choose: true },
+      { kind: "changes", chords: ["A", "Dm"], choose: "yes" },
+      { kind: "piece", piece: "chord-check:Dm", choose: true },
+      // Only the chord of a check can be chosen, not any piece.
+      { kind: "piece", piece: "c-major-scale", choose: true },
+    ];
+    const read = readRoutines({ routines: [{ items }] }).routines[0];
+    expect(read.items.map((item) => "choose" in item && item.choose)).toEqual([true, false, true, false]);
+
+    const plan = (records: PracticeRecord[]) => planFromRoutine(read, records, noon(28)).map((entry) => entry.done);
+    expect(plan([])).toEqual([false, false, false, false]);
+    // Changes between any two chords are the first item practised, not the second.
+    expect(plan([changes(["G", "C"], 28, 30)])).toEqual([true, false, false, false]);
+    expect(planFromRoutine(read, [changes(["G", "C"], 28, 30), changes(["E", "Am"], 28, 44)], noon(28))[0].result).toEqual({
+      key: "plan.changes",
+      params: { rate: 44 },
+    });
+    // The check of any chord is the third, and no other piece is.
+    expect(plan([session("chord-check:G:3x0003", 28, 2)])).toEqual([false, false, true, false]);
+    expect(plan([session("legato", 28, 2)])).toEqual([false, false, false, false]);
+    // Yesterday's practice is not today's.
+    expect(plan([changes(["G", "C"], 27, 30), session("chord-check:Dm", 27, 2)])).toEqual([false, false, false, false]);
+  });
+
   test("the check of a chord is a piece, named after the chord", () => {
     expect(chordCheckId("Cadd9")).toBe("chord-check:Cadd9");
     expect(readChordCheck("chord-check:D/F#")).toMatchObject({ chord: { name: "D/F#" }, usual: true });
@@ -670,6 +699,7 @@ describe("routines as files", () => {
         mode: "wait",
         speed: 100,
         loop: false,
+        choose: false,
       },
       { id: "strum", kind: "timed", title: "Strum along", minutes: 5, note: "", references: [], bpm: null },
     ],
@@ -803,11 +833,12 @@ describe("routines as files", () => {
     expect(routine.references).toHaveLength(1);
     expect(routine.course).toBe("First steps");
     expect(routine.goals.map((goal) => goal.kind)).toEqual(["changes", "speed", "check"]);
-    expect(routine.items.map((item) => item.kind)).toEqual(["piece", "changes", "piece", "timed"]);
+    expect(routine.items.map((item) => item.kind)).toEqual(["piece", "changes", "changes", "piece", "timed"]);
+    expect(routine.items.map((item) => "choose" in item && item.choose)).toEqual([false, false, true, false, false]);
     // Every piece it asks for is one the app has.
     const pieces = [...routine.items, ...routine.goals].flatMap((one) => ("piece" in one ? [one.piece] : []));
     expect(pieces.filter((id) => !BUILT_IN.some((piece) => piece.id === id))).toEqual([]);
-    expect(routine.items[3].references).toEqual([
+    expect(routine.items[4].references).toEqual([
       { label: "The book", url: null, at: "p. 42" },
       { label: "Video", url: "https://example.com/v", at: "1:20" },
     ]);

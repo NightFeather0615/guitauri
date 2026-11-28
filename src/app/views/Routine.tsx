@@ -1,5 +1,6 @@
 import { useSignal } from "@preact/signals";
 import { CHORD_GROUPS, CHORDS } from "../../chords";
+import { readChordCheck } from "../../exercises";
 import { download } from "../download";
 import { history } from "../engine";
 import { say, t } from "../i18n";
@@ -266,7 +267,9 @@ function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: Rout
               value={item.piece}
               onChange={(event) => {
                 const piece = event.currentTarget.value;
-                onChange({ ...item, piece, pieceName: scoreName(piece) });
+                // Only the chord of a check can be left to the player.
+                const choose = item.choose && readChordCheck(piece) !== undefined;
+                onChange({ ...item, piece, pieceName: scoreName(piece), choose });
               }}
             >
               <PieceOptions chosen={item.piece} missing={itemName({ ...item, title: "" })} />
@@ -346,6 +349,21 @@ function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: Rout
             </div>
           </div>
         </div>
+      )}
+
+      {(item.kind === "changes" || (item.kind === "piece" && readChordCheck(item.piece) !== undefined)) && (
+        <label class="row check">
+          <input
+            type="checkbox"
+            id={`${id}-choose`}
+            checked={item.choose}
+            onChange={(event) => onChange({ ...item, choose: event.currentTarget.checked })}
+          />
+          <span class="grow">
+            {t(item.kind === "changes" ? "routine.chooseChords" : "routine.chooseChord")}
+            <span class="small muted"> {t("routine.chooseNote")}</span>
+          </span>
+        </label>
       )}
 
       {item.kind === "timed" && (

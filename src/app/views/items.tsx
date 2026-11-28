@@ -33,9 +33,12 @@ export function itemName(item: RoutineItem): string {
     return item.title;
   }
   if (item.kind === "piece") {
-    return pieceName(item.piece, item.pieceName);
+    return item.choose ? t("plan.anyCheck") : pieceName(item.piece, item.pieceName);
   }
-  return item.kind === "changes" ? item.chords.join(" ↔ ") : t("routine.untitled");
+  if (item.kind === "changes") {
+    return item.choose ? t("plan.anyChanges") : item.chords.join(" ↔ ");
+  }
+  return t("routine.untitled");
 }
 
 /** A length of time as minutes and seconds. */

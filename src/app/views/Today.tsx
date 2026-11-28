@@ -41,9 +41,12 @@ function planName(item: PlanItem): string {
     return item.title;
   }
   if (item.chords !== undefined) {
-    return item.chords.join(" ↔ ");
+    return item.choose === true ? t("plan.anyChanges") : item.chords.join(" ↔ ");
   }
-  return item.mode === "timed" ? t("routine.untitled") : pieceName(item.source, item.scoreName);
+  if (item.mode === "timed") {
+    return t("routine.untitled");
+  }
+  return item.choose === true ? t("plan.anyCheck") : pieceName(item.source, item.scoreName);
 }
 
 /** Whether there is anything to open for an entry of the plan. */

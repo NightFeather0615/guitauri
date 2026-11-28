@@ -1,4 +1,4 @@
-import { EXERCISES } from "../exercises";
+import { EXERCISES, readChordCheck } from "../exercises";
 import {
   bestChanges,
   bestSpeed,
@@ -38,6 +38,12 @@ export interface PracticeSetup {
   item?: string;
   /** A score: what it was called, to name it while it is missing. */
   scoreName?: string;
+  /**
+   * Whether the chords are the player's to choose: of the pair to change
+   * between, or of the chord to check. Whatever is chosen is this entry
+   * practised.
+   */
+  choose?: boolean;
 }
 
 /** A plan entry before it is known whether it was practised today. */
@@ -100,13 +106,25 @@ function describeDone(
   item: PracticeSetup,
   now: number,
 ): Message | null {
+  // With the chords left to the player, changes between any two count, and
+  // the check of any chord.
+  const practised = (record: PracticeRecord) =>
+    item.choose !== true
+      ? record.source === item.source
+      : item.mode === "changes" || readChordCheck(record.source) !== undefined;
   const today = records.filter(
-    (record) =>
-      record.source === item.source && record.mode === item.mode && dayOf(record.startedAt) === dayOf(now),
+    (record) => practised(record) && record.mode === item.mode && dayOf(record.startedAt) === dayOf(now),
   );
   if (today.length === 0) {
     return null;
   }
+  const sources = [...new Set(today.map((record) => record.source))];
+  /** The best of what `measure` finds for each thing that was practised. */
+  const best = (measure: (records: readonly PracticeRecord[], source: string) => number | null) =>
+    sources.reduce<number | null>((most, source) => {
+      const one = measure(today, source);
+      return one === null || (most !== null && most >= one) ? most : one;
+    }, null);
   if (item.mode === "timed") {
     if (today.some((record) => record.mode === "timed" && record.finished)) {
       return { key: "plan.done" };
@@ -115,15 +133,15 @@ function describeDone(
     return { key: "plan.timedPart", params: { minutes: Math.max(1, Math.round(seconds / 60)) } };
   }
   if (item.mode === "changes") {
-    const best = bestChanges(today, item.source);
-    return best === null ? { key: "plan.changesStopped" } : { key: "plan.changes", params: { rate: best } };
+    const rate = best(bestChanges);
+    return rate === null ? { key: "plan.changesStopped" } : { key: "plan.changes", params: { rate } };
   }
   if (item.mode === "wait") {
     const finished = today.some((record) => record.mode === "wait" && record.done >= record.steps);
     return { key: finished ? "plan.done" : "plan.unfinished" };
   }
-  const best = bestSpeed(today, item.source);
-  return best === null ? { key: "plan.noGoodPass" } : { key: "plan.reached", params: { speed: best } };
+  const speed = best(bestSpeed);
+  return speed === null ? { key: "plan.noGoodPass" } : { key: "plan.reached", params: { speed } };
 }
 
 /** The pair of chords to count changes with, given what was practised. */
@@ -219,7 +237,7 @@ function planItem(item: RoutineItem, before: readonly PracticeRecord[]): Planned
       mode === "wait"
         ? { key: "plan.wait" }
         : { key: loop ? "plan.tempoFrom" : "plan.tempoOnce", params: { speed } };
-    return { ...kept, source: item.piece, scoreName: item.pieceName, mode, speed, loop, detail };
+    return { ...kept, source: item.piece, scoreName: item.pieceName, mode, speed, loop, detail, choose: item.choose };
   }
   if (item.kind === "changes") {
     const source = changesSource(item.chords);
@@ -232,7 +250,11 @@ function planItem(item: RoutineItem, before: readonly PracticeRecord[]): Planned
       chords: item.chords,
       seconds: item.seconds,
       strict: item.strict,
-      detail: changesDetail(item.seconds, bestChanges(before, source)),
+      choose: item.choose,
+      // The best of one pair says nothing where any pair may be chosen.
+      detail: item.choose
+        ? { key: "plan.changesFirst", params: { seconds: item.seconds } }
+        : changesDetail(item.seconds, bestChanges(before, source)),
     };
   }
   return {
@@ -306,6 +328,7 @@ export function itemsFromPlan(plan: readonly PlanItem[]): RoutineItem[] {
         mode: entry.mode,
         speed: entry.speed,
         loop: entry.loop,
+        choose: false,
       });
     } else if (entry.mode === "changes" && entry.chords !== undefined) {
       items.push({
@@ -314,6 +337,7 @@ export function itemsFromPlan(plan: readonly PlanItem[]): RoutineItem[] {
         chords: entry.chords,
         seconds: entry.seconds ?? CHANGES_SECONDS,
         strict: entry.strict ?? false,
+        choose: false,
       });
     }
   }

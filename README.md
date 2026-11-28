@@ -255,6 +255,11 @@ too, up to 24, for the lessons it goes with. A link opens in the browser of
 the system. Only addresses beginning with `http://` or `https://` are kept,
 and nothing behind a link is fetched or stored.
 
+The chords of an item can be left to the player: the two chords to change
+between, or the chord to check. What the item names is then where it begins,
+and whatever is chosen on the day counts as the item practised. That is for
+what a course leaves open, such as the chord that goes worst.
+
 Items are told apart by an id that stays when they are renamed or moved, so
 the record of a timed item survives both. An item for a score that was
 removed from the library stays in the routine and cannot be started until
@@ -320,6 +325,13 @@ The file is plain data, marked `"format": "guitauri-routines/5"`:
           "minutes": 2
         },
         {
+          "kind": "changes",
+          "chords": ["D", "E"],
+          "choose": true,
+          "minutes": 2,
+          "note": "The two that go slowest."
+        },
+        {
           "kind": "piece",
           "piece": "c-major-scale",
           "mode": "tempo",
@@ -371,6 +383,7 @@ The fields, all optional but those marked:
 | | `mode`, `speed`, `loop` | For `piece`: `wait` or `tempo`, 20 to 200. |
 | | `chords` | For `changes`, required: two different chords. |
 | | `seconds`, `strict` | For `changes`: 10 to 600, and the judging. |
+| | `choose` | For `changes` and chord checks: the player chooses. |
 | | `bpm` | For `timed`: a metronome at 30 to 300, or none. |
 
 A reference needs a label or an address. The chords are those of
@@ -413,7 +426,8 @@ A file may come from anyone, so reading one is strict:
     with a later format is turned away with the advice to update. Files of
     the earlier formats are still read: the first had neither courses nor
     goals, the second fewer chords, the third neither checks of chords nor
-    goals for a speed, the fourth no checks in other fingerings.
+    goals for a speed, the fourth neither checks in other fingerings nor
+    chords left to the player.
 *   Nothing in a file comes ticked off: a file is a plan to follow, and what
     someone made of it stays with them.
 *   Everything read gets new ids, so an imported routine never replaces one
