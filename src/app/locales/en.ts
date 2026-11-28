@@ -153,6 +153,9 @@ export const en = {
   "today.moveOn": "Go on to {name}",
   "today.allMet": "Every goal is reached.",
   "goal.changes": "{chords}: {rate} changes a minute",
+  "goal.speed": "{piece} at {speed}% speed",
+  "goal.bestSpeed": "best {speed}%",
+  "goal.noPass": "no pass that went well yet",
   "goal.best": "best {rate}",
   "goal.none": "not counted yet",
   "goal.reached": "reached",
@@ -259,6 +262,7 @@ export const en = {
   "routine.goalsNote":
     "Shown under the plan with how far you are. They are a guide and lock nothing.",
   "routine.addGoalChanges": "Changes a minute",
+  "routine.addGoalSpeed": "A speed to reach",
   "routine.addGoalCheck": "Something to tick off",
   "routine.perMinute": "Changes a minute",
   "routine.goalLabel": "What to tick off",

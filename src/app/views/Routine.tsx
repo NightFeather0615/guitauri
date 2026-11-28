@@ -20,10 +20,11 @@ import {
   type Reference,
   type Routine as RoutineData,
   type RoutineItem,
+  type SpeedGoal,
 } from "../routine";
 import { changeRoutine, files, hrefTo, planFrom, removeRoutine, route, routines } from "../store";
 import { itemsFromPlan, planFromRoutine, planToday } from "../today";
-import { itemName, pieceKnown, ReferenceLink } from "./items";
+import { itemName, pieceKnown, pieceName, ReferenceLink } from "./items";
 
 /** How long changes can be counted for, in seconds. */
 const DURATIONS = [30, 60, 120];
@@ -397,6 +398,47 @@ function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: Rout
   );
 }
 
+/** What a goal for a speed is set by: the piece and the speed. */
+function SpeedGoalFields({
+  goal,
+  index,
+  onChange,
+}: {
+  goal: SpeedGoal;
+  index: number;
+  onChange: (next: SpeedGoal) => void;
+}) {
+  return (
+    <>
+      <label class="field vertical grow" style={{ flexBasis: "200px" }}>
+        {t("routine.piece")}
+        <select
+          id={`goal-${index}-piece`}
+          value={goal.piece}
+          onChange={(event) => {
+            const piece = event.currentTarget.value;
+            onChange({ ...goal, piece, pieceName: scoreName(piece) });
+          }}
+        >
+          <PieceOptions chosen={goal.piece} missing={pieceName(goal.piece, goal.pieceName)} />
+        </select>
+      </label>
+      <label class="field vertical" style={{ flexBasis: "120px" }}>
+        {t("routine.startSpeed")}
+        <input
+          id={`goal-${index}-speed`}
+          type="number"
+          min="20"
+          max="200"
+          step="5"
+          value={goal.speed}
+          onChange={(event) => onChange({ ...goal, speed: clamp(event.currentTarget.value, 20, 200, goal.speed) })}
+        />
+      </label>
+    </>
+  );
+}
+
 /** The goals of a routine, each set in its own line. */
 function GoalsField({ goals, onChange }: { goals: Goal[]; onChange: (next: Goal[]) => void }) {
   const put = (next: Goal) => onChange(goals.map((goal) => (goal.id === next.id ? next : goal)));
@@ -440,6 +482,8 @@ function GoalsField({ goals, onChange }: { goals: Goal[]; onChange: (next: Goal[
                     />
                   </label>
                 </>
+              ) : goal.kind === "speed" ? (
+                <SpeedGoalFields goal={goal} index={i} onChange={put} />
               ) : (
                 <label class="field vertical grow">
                   {t("routine.goalLabel")}
@@ -471,6 +515,15 @@ function GoalsField({ goals, onChange }: { goals: Goal[]; onChange: (next: Goal[
       <div class="row">
         <button type="button" id="add-goal-changes" class="button" disabled={full} onClick={() => onChange([...goals, newGoal("changes")])}>
           {t("routine.addGoalChanges")}
+        </button>
+        <button
+          type="button"
+          id="add-goal-speed"
+          class="button"
+          disabled={full}
+          onClick={() => onChange([...goals, newGoal("speed", EXERCISE_PIECES[0].id)])}
+        >
+          {t("routine.addGoalSpeed")}
         </button>
         <button
           type="button"

@@ -513,13 +513,56 @@ describe("routines", () => {
       { kind: "changes", chords: ["E", "H7"] },
       { kind: "check", label: "   " },
       { kind: "check", label: "  Tuned by ear  ", met: "yes" },
-      { kind: "speed", piece: "legato", speed: 100 },
+      { kind: "speed", piece: "legato", speed: 1000 },
+      { kind: "speed", pieceName: "a-riff.gp" },
+      { kind: "speed", speed: 80 },
+      { kind: "tuning", string: 6 },
       "a goal",
     ];
     expect(readRoutines({ routines: [{ goals }] }).routines[0].goals).toMatchObject([
       { kind: "changes", chords: ["E", "Am"], perMinute: 200 },
       { kind: "check", label: "Tuned by ear", met: false },
+      { kind: "speed", piece: "legato", pieceName: "", speed: 200 },
+      // A score that is known by its name alone, at the speed it is written in.
+      { kind: "speed", piece: "", pieceName: "a-riff.gp", speed: 100 },
     ]);
+  });
+
+  test("a goal for a speed is reached by a pass at that speed that went well", () => {
+    expect(newGoal("speed", "c-major-scale")).toMatchObject({ kind: "speed", piece: "c-major-scale", speed: 100 });
+    const reaching: Routine = {
+      id: "r",
+      name: "",
+      course: "",
+      references: [],
+      goals: [{ id: "g", kind: "speed", piece: "c-major-scale", pieceName: "", speed: 120 }],
+      items: [],
+    };
+    const state = (records: SessionRecord[]) => goalStates(reaching, records).map(({ met, best }) => [met, best]);
+    expect(state([])).toEqual([[false, null]]);
+    // Fifteen of sixteen is a pass that went well; twelve is not.
+    expect(state([session("c-major-scale", 26, 5, [pass(100, 15), pass(120, 12)])])).toEqual([[false, 100]]);
+    expect(state([session("c-major-scale", 26, 5, [pass(100, 15)]), session("c-major-scale", 27, 5, [pass(125, 16)])])).toEqual([
+      [true, 125],
+    ]);
+    // Another piece says nothing about this one.
+    expect(state([session("legato", 27, 5, [pass(150, 16)])])).toEqual([[false, null]]);
+  });
+
+  test("a goal finds its score by name, as an item does", () => {
+    const waiting: Routine = {
+      id: "r",
+      name: "",
+      course: "",
+      references: [],
+      goals: [{ id: "g", kind: "speed", piece: "", pieceName: "a-riff.gp", speed: 90 }, newGoal("check", "By heart")],
+      items: [],
+    };
+    const all = { routines: [waiting], active: null };
+    expect(relinkScores(all, [{ id: "file:other", name: "another.gp" }])).toBe(all);
+    const linked = relinkScores(all, [{ id: "file:riff", name: "a-riff.gp" }]);
+    expect(linked.routines[0].goals[0]).toMatchObject({ piece: "file:riff", pieceName: "a-riff.gp", speed: 90 });
+    expect(linked.routines[0].goals[1]).toBe(waiting.goals[1]);
   });
 
   test("the check of a chord is a piece, named after the chord", () => {
@@ -739,7 +782,7 @@ describe("routines as files", () => {
     expect(routine.name).toBe("Week one");
     expect(routine.references).toHaveLength(1);
     expect(routine.course).toBe("First steps");
-    expect(routine.goals.map((goal) => goal.kind)).toEqual(["changes", "check"]);
+    expect(routine.goals.map((goal) => goal.kind)).toEqual(["changes", "speed", "check"]);
     expect(routine.items.map((item) => item.kind)).toEqual(["piece", "changes", "piece", "timed"]);
     // Every piece it asks for is one the app has.
     const pieces = [...routine.items, ...routine.goals].flatMap((one) => ("piece" in one ? [one.piece] : []));

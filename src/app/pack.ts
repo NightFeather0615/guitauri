@@ -12,7 +12,7 @@ import { newId, readRoutines, type Routine } from "./routine";
 /**
  * What a file says it is. The number goes up when an older app would not
  * read all that a file holds: 2 brought courses and goals, 3 more chords
- * to count changes between, 4 the checks of chords.
+ * to count changes between, 4 the checks of chords and goals for a speed.
  */
 export const PACK_FORMAT = "guitauri-routines/4";
 

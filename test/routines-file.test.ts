@@ -55,7 +55,9 @@ test.skipIf(path === undefined)("the file is read as it stands", () => {
       console.log(
         goal.kind === "changes"
           ? `  goal  ${goal.chords.join(" - ")} at ${goal.perMinute} a minute`
-          : `  goal  ${goal.label}`,
+          : goal.kind === "speed"
+            ? `  goal  ${goal.piece || goal.pieceName} at ${goal.speed}%`
+            : `  goal  ${goal.label}`,
       );
     }
   }

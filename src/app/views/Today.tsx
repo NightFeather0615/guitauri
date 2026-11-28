@@ -105,6 +105,28 @@ function Goals({ routine, records }: { routine: Routine; records: readonly Pract
                     <span class="grow">{goal.label}</span>
                   </label>
                 </li>
+              ) : goal.kind === "speed" ? (
+                <li key={goal.id} class="row">
+                  <div class={`badge ${reached ? "done" : ""}`} aria-hidden="true">
+                    {reached ? "✓" : ""}
+                  </div>
+                  <span class="grow" style={{ flexBasis: "160px" }}>
+                    {t("goal.speed", { piece: pieceName(goal.piece, goal.pieceName), speed: goal.speed })}
+                    <span class="sr-only">{reached ? `, ${t("goal.reached")}` : ""}</span>
+                  </span>
+                  <span class={`small num ${reached ? "good" : "muted"}`}>
+                    {best === null ? t("goal.noPass") : t("goal.bestSpeed", { speed: best })}
+                  </span>
+                  <button
+                    type="button"
+                    class="button"
+                    disabled={!pieceKnown(goal.piece)}
+                    aria-label={t("library.practiseItem", { name: pieceName(goal.piece, goal.pieceName) })}
+                    onClick={() => practise(goal.piece, { mode: "tempo", speed: goal.speed, loop: true, autoSpeed: false })}
+                  >
+                    {t("library.practise")}
+                  </button>
+                </li>
               ) : (
                 <li key={goal.id} class="row">
                   <div class={`badge ${reached ? "done" : ""}`} aria-hidden="true">

@@ -94,10 +94,24 @@ export interface CheckGoal {
 }
 
 /**
+ * A piece played in tempo mode at a speed. It is reached by a pass at that
+ * speed that went well, as the records tell.
+ */
+export interface SpeedGoal {
+  id: string;
+  kind: "speed";
+  /** The piece and, for a score, its name: as in {@link PieceItem}. */
+  piece: string;
+  pieceName: string;
+  /** In percent of the tempo of the score. */
+  speed: number;
+}
+
+/**
  * What a routine works towards before the next one is taken up. Goals show
  * how far the player is; they never keep anyone from going on.
  */
-export type Goal = ChangesGoal | CheckGoal;
+export type Goal = ChangesGoal | SpeedGoal | CheckGoal;
 
 export interface Routine {
   id: string;
@@ -250,6 +264,19 @@ function readGoal(value: unknown, taken: Set<string>): Goal | null {
           perMinute: whole(fields.perMinute, 1, MAX_PER_MINUTE, 30),
         };
   }
+  if (fields?.kind === "speed") {
+    const piece = text(fields.piece, 200);
+    const pieceName = text(fields.pieceName, 200);
+    return piece === "" && pieceName === ""
+      ? null
+      : {
+          id: readId(fields.id, taken),
+          kind: "speed",
+          piece,
+          pieceName,
+          speed: whole(fields.speed, 20, 200, 100),
+        };
+  }
   if (fields?.kind === "check") {
     const label = text(fields.label, MAX_NAME);
     return label === ""
@@ -357,11 +384,17 @@ export function newItem(kind: RoutineItem["kind"], piece: string): RoutineItem {
   return { ...base, kind, minutes: 5, bpm: null };
 }
 
-/** A new goal of a kind. */
-export function newGoal(kind: Goal["kind"], label = ""): Goal {
-  return kind === "changes"
-    ? { id: newId(), kind, chords: ["A", "D"], perMinute: 30 }
-    : { id: newId(), kind, label, met: false };
+/**
+ * A new goal of a kind. `what` is the piece of a goal for a speed, and
+ * what a goal to tick off says.
+ */
+export function newGoal(kind: Goal["kind"], what = ""): Goal {
+  if (kind === "changes") {
+    return { id: newId(), kind, chords: ["A", "D"], perMinute: 30 };
+  }
+  return kind === "speed"
+    ? { id: newId(), kind, piece: what, pieceName: "", speed: 100 }
+    : { id: newId(), kind, label: what, met: false };
 }
 
 /** The routine that follows one in its course, or null. */
@@ -389,25 +422,27 @@ export function findItem(
 }
 
 /**
- * The routines with every item for a score that is not in the library
- * pointed at the score of the same name, if there is one. Returns what it
- * was given when nothing changes.
+ * The routines with every item and every goal for a score that is not in
+ * the library pointed at the score of the same name, if there is one.
+ * Returns what it was given when nothing changes.
  */
 export function relinkScores(all: Routines, scores: readonly { id: string; name: string }[]): Routines {
   let changed = false;
+  const relink = <T extends { piece: string; pieceName: string }>(one: T): T => {
+    if (one.pieceName === "" || scores.some((score) => score.id === one.piece)) {
+      return one;
+    }
+    const found = scores.find((score) => score.name === one.pieceName);
+    if (found === undefined) {
+      return one;
+    }
+    changed = true;
+    return { ...one, piece: found.id };
+  };
   const routines = all.routines.map((routine) => ({
     ...routine,
-    items: routine.items.map((item) => {
-      if (item.kind !== "piece" || item.pieceName === "" || scores.some((score) => score.id === item.piece)) {
-        return item;
-      }
-      const found = scores.find((score) => score.name === item.pieceName);
-      if (found === undefined) {
-        return item;
-      }
-      changed = true;
-      return { ...item, piece: found.id };
-    }),
+    goals: routine.goals.map((goal) => (goal.kind === "speed" ? relink(goal) : goal)),
+    items: routine.items.map((item) => (item.kind === "piece" ? relink(item) : item)),
   }));
   return changed ? { ...all, routines } : all;
 }

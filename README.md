@@ -256,6 +256,9 @@ the player is:
 
 *   **Changes a minute** between two chords. It is reached once a run that
     was counted to the end came to as many, whenever that was.
+*   **A speed to reach** with a piece in tempo mode, in percent of the tempo
+    it is written in. It is reached by a pass at that speed or above in which
+    nine notes in ten were hit.
 *   **Something to tick off**, for what only the player can tell: knowing a
     chord by heart, having played a song to someone.
 
@@ -286,6 +289,7 @@ The file is plain data, marked `"format": "guitauri-routines/4"`:
       ],
       "goals": [
         { "kind": "changes", "chords": ["A", "D"], "perMinute": 30 },
+        { "kind": "speed", "piece": "c-major-scale", "speed": 120 },
         { "kind": "check", "label": "A and D by heart" }
       ],
       "items": [
@@ -336,8 +340,10 @@ The fields, all optional but those marked:
 | Reference | `label` | Up to 120 characters. |
 | | `url` | An address beginning with `http://` or `https://`. |
 | | `at` | A place in it, up to 40 characters. Only shown. |
-| Goal | `kind` | Required: `changes` or `check`. |
+| Goal | `kind` | Required: `changes`, `speed` or `check`. |
 | | `chords`, `perMinute` | For `changes`: two chords, and 1 to 200. |
+| | `piece`, `pieceName` | For `speed`: as for an item, one required. |
+| | `speed` | For `speed`: 20 to 200, in percent. |
 | | `label` | For `check`, required: what to tick off. |
 | Item | `kind` | Required: `piece`, `changes` or `timed`. |
 | | `title`, `note` | Up to 120 and 2000 characters. |
@@ -387,7 +393,8 @@ A file may come from anyone, so reading one is strict:
 *   A file of more than a million characters is not read, and a file marked
     with a later format is turned away with the advice to update. Files of
     the earlier formats are still read: the first had neither courses nor
-    goals, the second fewer chords, the third no checks of chords.
+    goals, the second fewer chords, the third neither checks of chords nor
+    goals for a speed.
 *   Nothing in a file comes ticked off: a file is a plan to follow, and what
     someone made of it stays with them.
 *   Everything read gets new ids, so an imported routine never replaces one

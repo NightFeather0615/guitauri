@@ -267,7 +267,10 @@ export function planFromRoutine(
 export interface GoalState {
   goal: Goal;
   met: boolean;
-  /** For changes: the most a minute so far, or null when none were counted. */
+  /**
+   * For changes, the most a minute so far; for a speed, the highest at which
+   * a pass went well. Null when there is none yet.
+   */
   best: number | null;
 }
 
@@ -276,6 +279,10 @@ export function goalStates(routine: Routine, records: readonly PracticeRecord[])
   return routine.goals.map((goal) => {
     if (goal.kind === "check") {
       return { goal, met: goal.met, best: null };
+    }
+    if (goal.kind === "speed") {
+      const best = bestSpeed(records, goal.piece);
+      return { goal, met: (best ?? 0) >= goal.speed, best };
     }
     const best = bestChanges(records, changesSource(goal.chords));
     return { goal, met: (best ?? 0) >= goal.perMinute, best };
