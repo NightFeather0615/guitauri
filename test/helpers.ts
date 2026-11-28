@@ -1,4 +1,7 @@
+import { type Chord, chordVoicings, type Fingering, findChord, OPEN_STRINGS } from "../src/chords";
 import { Analyzer, type Frame } from "../src/dsp/analyzer";
+import type { Voicings } from "../src/dsp/changes";
+import type { Shape } from "./synth";
 
 export const SAMPLE_RATE = 48000;
 
@@ -27,4 +30,23 @@ export function analyze(
  */
 export function later(frame: Frame, seconds: number): Frame {
   return Object.create(frame, { time: { value: frame.time + seconds, enumerable: true } }) as Frame;
+}
+
+/** The chord of the table with a name. */
+export function chordNamed(name: string): Chord {
+  const found = findChord(name);
+  if (found === undefined) {
+    throw new Error(`no chord ${name}`);
+  }
+  return found;
+}
+
+/** A fingering as the notes on strings 6 to 1, for the synthesizer. */
+export function shapeOf(frets: Fingering): Shape {
+  return frets.map((fret, i) => (fret === null ? null : OPEN_STRINGS[i] + fret));
+}
+
+/** A chord of the table in every way to finger it, to listen for. */
+export function voicingsOf(name: string): Voicings {
+  return chordVoicings(chordNamed(name)).map((pitches) => ({ pitches }));
 }

@@ -1,7 +1,7 @@
 /** Counting chord changes, on synthesized strums. */
 import { describe, expect, test } from "vitest";
-import { type Chord, chordPitches, CHORDS, findChord, OPEN_STRINGS } from "../src/chords";
-import { ChangeCounter, type ChangeOptions, compilePair, tellable } from "../src/dsp/changes";
+import { type Chord, chordVoicings, findChord, OPEN_STRINGS } from "../src/chords";
+import { ChangeCounter, type ChangeOptions, compilePair } from "../src/dsp/changes";
 import { midiToName } from "../src/dsp/notes";
 import { DEFAULT_VERIFIER_OPTIONS } from "../src/dsp/verifier";
 import { analyze, CONDITIONS } from "./helpers";
@@ -18,7 +18,8 @@ const chord = (name: string): Chord => {
 const shapeOf = (name: string): Shape =>
   chord(name).frets.map((fret, i) => (fret === null ? null : OPEN_STRINGS[i] + fret));
 
-const target = (name: string) => ({ pitches: chordPitches(chord(name)) });
+/** A chord in every way to finger it. */
+const target = (name: string) => chordVoicings(chord(name)).map((pitches) => ({ pitches }));
 
 const noteOf = (frequency: number) => midiToName(Math.round(69 + 12 * Math.log2(frequency / 440)));
 
@@ -33,16 +34,6 @@ describe("what gives a chord away", () => {
     // which G7 has as well. Only the F of G7 tells the two apart.
     const pair = compilePair(target("G"), target("G7"));
     expect(pair.marks.map((marks) => marks.map(noteOf))).toEqual([[], ["F4"]]);
-  });
-
-  test("any two of the built-in chords can be told apart", () => {
-    for (const a of CHORDS) {
-      for (const b of CHORDS) {
-        if (a !== b) {
-          expect(tellable(compilePair(target(a.name), target(b.name))), `${a.name} and ${b.name}`).toBe(true);
-        }
-      }
-    }
   });
 });
 

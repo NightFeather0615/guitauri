@@ -494,8 +494,8 @@ withRecordings.each(CHORDS)("$name", ({ file, sounds }) => {
       const counters = others.map(
         (other) =>
           new ChangeCounter(
-            { pitches: sound.pitches },
-            { pitches: pitchesOf(SHAPES[other]) },
+            [{ pitches: sound.pitches }],
+            [{ pitches: pitchesOf(SHAPES[other]) }],
             DEFAULT_VERIFIER_OPTIONS,
           ),
       );

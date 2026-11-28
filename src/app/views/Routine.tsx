@@ -1,5 +1,5 @@
 import { useSignal } from "@preact/signals";
-import { CHORDS } from "../../chords";
+import { CHORD_GROUPS, CHORDS } from "../../chords";
 import { download } from "../download";
 import { history } from "../engine";
 import { say, t } from "../i18n";
@@ -34,6 +34,23 @@ const FIRST_BPM = 80;
 function clamp(value: string, least: number, most: number, otherwise: number): number {
   const number = Math.round(Number(value));
   return Number.isFinite(number) && value.trim() !== "" ? Math.max(least, Math.min(most, number)) : otherwise;
+}
+
+/** The chords to choose from, by kind. `taken` cannot be chosen. */
+function ChordOptions({ taken }: { taken: string }) {
+  return (
+    <>
+      {CHORD_GROUPS.map((group) => (
+        <optgroup key={group} label={t(`chords.${group}`)}>
+          {CHORDS.filter((chord) => chord.group === group).map((chord) => (
+            <option key={chord.name} value={chord.name} disabled={chord.name === taken}>
+              {chord.name}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+    </>
+  );
 }
 
 /**
@@ -278,11 +295,7 @@ function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: Rout
                   onChange({ ...item, chords: place === 0 ? [chosen, item.chords[1]] : [item.chords[0], chosen] });
                 }}
               >
-                {CHORDS.map((chord) => (
-                  <option key={chord.name} value={chord.name} disabled={chord.name === item.chords[1 - place]}>
-                    {chord.name}
-                  </option>
-                ))}
+                <ChordOptions taken={item.chords[1 - place]} />
               </select>
             </label>
           ))}
@@ -385,11 +398,7 @@ function GoalsField({ goals, onChange }: { goals: Goal[]; onChange: (next: Goal[
                           put({ ...goal, chords: place === 0 ? [chosen, goal.chords[1]] : [goal.chords[0], chosen] });
                         }}
                       >
-                        {CHORDS.map((chord) => (
-                          <option key={chord.name} value={chord.name} disabled={chord.name === goal.chords[1 - place]}>
-                            {chord.name}
-                          </option>
-                        ))}
+                        <ChordOptions taken={goal.chords[1 - place]} />
                       </select>
                     </label>
                   ))}

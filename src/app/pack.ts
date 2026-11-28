@@ -11,14 +11,15 @@ import { newId, readRoutines, type Routine } from "./routine";
 
 /**
  * What a file says it is. The number goes up when an older app would not
- * read all that a file holds: 2 brought courses and goals.
+ * read all that a file holds: 2 brought courses and goals, 3 more chords
+ * to count changes between.
  */
-export const PACK_FORMAT = "guitauri-routines/2";
+export const PACK_FORMAT = "guitauri-routines/3";
 
 const FAMILY = "guitauri-routines/";
 
 /** The formats that are read: this one and those before it, which it holds. */
-const READ = new Set([PACK_FORMAT, "guitauri-routines/1"]);
+const READ = new Set([PACK_FORMAT, "guitauri-routines/2", "guitauri-routines/1"]);
 
 /** Longest file that is read, in characters. A routine is a few thousand. */
 export const MAX_PACK_SIZE = 1_000_000;

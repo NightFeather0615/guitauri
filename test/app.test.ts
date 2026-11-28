@@ -44,7 +44,7 @@ import {
   planFromRoutine,
   planToday,
 } from "../src/app/today";
-import { findChord } from "../src/chords";
+import { CHORDS, findChord } from "../src/chords";
 import { DEFAULT_VERIFIER_OPTIONS } from "../src/dsp/verifier";
 
 /** Noon on a day of November 2026; the 28th is a Saturday. */
@@ -624,9 +624,21 @@ describe("routines as files", () => {
     expect("error" in read ? null : read.routines[0].goals[1]).toMatchObject({ kind: "check", met: false });
   });
 
-  test("a file of the first format is still read", () => {
+  test("files of the earlier formats are still read", () => {
     const read = readPack(JSON.stringify({ format: "guitauri-routines/1", routines: [{ name: "Old", items: [{ kind: "timed" }] }] }));
     expect("error" in read ? null : read.routines[0]).toMatchObject({ name: "Old", course: "", goals: [] });
+    const second = readPack(JSON.stringify({ format: "guitauri-routines/2", routines: [song] }));
+    expect("error" in second ? null : second.routines[0]).toMatchObject({ name: "Week two", course: "First steps" });
+  });
+
+  test("the chords that the README names for files are those of the app", () => {
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    const listed = (from: string, to: string) => readme.slice(readme.indexOf(from), readme.indexOf(to));
+    const chords = listed("*   Open: A, D, E", "The built-in exercises are those")
+      .split("\n")
+      .flatMap((line) => line.replace(/^.*: /, "").replace(/\.$/, "").split(", "))
+      .filter((name) => name !== "");
+    expect(chords).toEqual(CHORDS.map((chord) => chord.name));
   });
 
   test("a file says what it is, and anything else is turned away", () => {
@@ -636,7 +648,7 @@ describe("routines as files", () => {
     expect(readPack("null")).toEqual({ error: "notPack" });
     expect(readPack(JSON.stringify({ routines: [song] }))).toEqual({ error: "notPack" });
     expect(readPack(JSON.stringify({ format: "someone-else/1", routines: [song] }))).toEqual({ error: "notPack" });
-    expect(readPack(JSON.stringify({ format: "guitauri-routines/3", routines: [song] }))).toEqual({ error: "newer" });
+    expect(readPack(JSON.stringify({ format: "guitauri-routines/4", routines: [song] }))).toEqual({ error: "newer" });
     expect(readPack(JSON.stringify({ format: PACK_FORMAT, routines: [] }))).toEqual({ error: "empty" });
     expect(readPack(JSON.stringify({ format: PACK_FORMAT }))).toEqual({ error: "empty" });
     expect(readPack(" ".repeat(MAX_PACK_SIZE + 1))).toEqual({ error: "tooLarge" });

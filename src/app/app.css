@@ -892,10 +892,32 @@ td:last-child {
 
 /* --- Chord changes -------------------------------------------------------- */
 
+.chord-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The kind of chords in a column of its own, so that the chords line up. */
 .chord-picker {
+  display: grid;
+  grid-template-columns: 124px 1fr;
+  align-items: start;
+  gap: 12px;
+}
+
+.chord-picker > span {
+  padding-top: 12px;
+}
+
+.chord-picker > div {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.segmented button strong {
+  margin-left: 8px;
 }
 
 .chord-picker button {

@@ -1,4 +1,5 @@
-import { type Chord, CHORDS, findChord } from "../../chords";
+import { useSignal } from "@preact/signals";
+import { type Chord, CHORD_GROUPS, CHORDS, findChord } from "../../chords";
 import {
   canExport,
   changesCount,
@@ -25,18 +26,24 @@ const DURATIONS = [30, 60, 120];
 /** Runs shown in the chart of earlier attempts. */
 const RUNS_SHOWN = 10;
 
-/** Frets drawn in a chord diagram, from the nut. */
+/** Frets drawn in a chord diagram. */
 const FRETS_DRAWN = 4;
 
-/** A chord as a diagram of the fretboard: strings upright, the nut on top. */
+/**
+ * A chord as a diagram of the fretboard: strings upright, the nut on top.
+ * A chord further up the neck is drawn from its lowest fret, which is then
+ * numbered at the side.
+ */
 function ChordDiagram({ chord }: { chord: Chord }) {
-  const left = 14;
+  const left = 22;
   const top = 22;
   const gap = 16;
   const fret = 20;
   const width = left * 2 + gap * 5;
   const height = top + fret * FRETS_DRAWN + 8;
   const frets = chord.frets.map((one) => (one === null ? t("changes.muted") : String(one))).join(", ");
+  const fretted = chord.frets.filter((one): one is number => one !== null && one > 0);
+  const first = Math.max(...fretted) > FRETS_DRAWN ? Math.min(...fretted) : 1;
   return (
     <svg
       width={width}
@@ -47,7 +54,21 @@ function ChordDiagram({ chord }: { chord: Chord }) {
       fill="none"
       stroke="currentColor"
     >
-      <line x1={left} y1={top} x2={left + gap * 5} y2={top} stroke-width="4" />
+      <line x1={left} y1={top} x2={left + gap * 5} y2={top} stroke-width={first === 1 ? 4 : 1} />
+      {first > 1 && (
+        <text
+          class="num"
+          x={left - 10}
+          y={top + fret * 0.5}
+          text-anchor="end"
+          dominant-baseline="central"
+          font-size="12"
+          fill="currentColor"
+          stroke="none"
+        >
+          {first}
+        </text>
+      )}
       {Array.from({ length: FRETS_DRAWN }, (_, i) => (
         <line key={`f${i}`} x1={left} y1={top + fret * (i + 1)} x2={left + gap * 5} y2={top + fret * (i + 1)} stroke-width="1" />
       ))}
@@ -62,45 +83,60 @@ function ChordDiagram({ chord }: { chord: Chord }) {
         if (one === 0) {
           return <circle key={i} cx={x} cy="10" r="4" stroke-width="1.5" />;
         }
-        return <circle key={i} cx={x} cy={top + fret * (one - 0.5)} r="6" fill="currentColor" stroke="none" />;
+        return <circle key={i} cx={x} cy={top + fret * (one - first + 0.5)} r="6" fill="currentColor" stroke="none" />;
       })}
     </svg>
   );
 }
 
-function ChordPicker({
-  id,
-  label,
-  picked,
-  taken,
-  disabled,
-  onPick,
-}: {
-  id: string;
-  label: string;
-  picked: string;
-  /** The chord picked for the other place, which cannot be picked here. */
-  taken: string;
-  disabled: boolean;
-  onPick: (name: string) => void;
-}) {
+/**
+ * The two chords to change between. Both are chosen from the one list of
+ * chords, which is for whichever of the two places is marked.
+ */
+function ChordPicker({ chords, onPick }: { chords: [string, string]; onPick: (chords: [string, string]) => void }) {
+  const place = useSignal<0 | 1>(0);
+  const at = place.value;
+  const other = at === 0 ? 1 : 0;
   return (
-    <div class="stack" style={{ gap: "8px" }}>
-      <div class="small muted" id={`${id}-label`}>
-        {label}
-      </div>
-      <div class="chord-picker" role="group" aria-labelledby={`${id}-label`}>
-        {CHORDS.map((chord) => (
+    <div class="stack" style={{ gap: "12px" }}>
+      <div class="segmented" role="group" aria-label={t("changes.places")}>
+        {([0, 1] as const).map((one) => (
           <button
-            key={chord.name}
+            key={one}
             type="button"
-            id={`${id}-${chord.name}`}
-            aria-pressed={picked === chord.name}
-            disabled={disabled || taken === chord.name}
-            onClick={() => onPick(chord.name)}
+            id={one === 0 ? "place-first" : "place-second"}
+            aria-pressed={at === one}
+            onClick={() => {
+              place.value = one;
+            }}
           >
-            {chord.name}
+            {t(one === 0 ? "changes.first" : "changes.second")}
+            <strong class="num">{chords[one]}</strong>
           </button>
+        ))}
+      </div>
+      <div class="chord-groups">
+        {CHORD_GROUPS.map((group) => (
+          <div key={group} class="chord-picker" role="group" aria-label={t(`chords.${group}`)}>
+            <span class="small muted" aria-hidden="true">
+              {t(`chords.${group}`)}
+            </span>
+            <div>
+              {CHORDS.filter((chord) => chord.group === group).map((chord) => (
+                <button
+                  key={chord.name}
+                  type="button"
+                  id={`chord-${chord.name}`}
+                  aria-pressed={chords[at] === chord.name}
+                  // The chord of the other place cannot be chosen for this one.
+                  disabled={chords[other] === chord.name}
+                  onClick={() => onPick(at === 0 ? [chord.name, chords[1]] : [chords[0], chord.name])}
+                >
+                  {chord.name}
+                </button>
+              ))}
+            </div>
+          </div>
         ))}
       </div>
     </div>
@@ -245,22 +281,8 @@ export function Changes() {
       {inputError.value !== null && <div class="message" role="alert">{say(inputError.value)}</div>}
 
       <section class="card stack" aria-label={t("changes.setup")} style={{ gap: "16px" }}>
-        <ChordPicker
-          id="first"
-          label={t("changes.first")}
-          picked={set.chords[0]}
-          taken={set.chords[1]}
-          disabled={running}
-          onPick={(name) => chooseChanges({ chords: [name, set.chords[1]] })}
-        />
-        <ChordPicker
-          id="second"
-          label={t("changes.second")}
-          picked={set.chords[1]}
-          taken={set.chords[0]}
-          disabled={running}
-          onPick={(name) => chooseChanges({ chords: [set.chords[0], name] })}
-        />
+        {/* Out of the way during a run, so that the count stays in sight. */}
+        {!running && <ChordPicker chords={set.chords} onPick={(chords) => chooseChanges({ chords })} />}
         <div class="row toolbar">
           {running ? (
             <button type="button" id="changes-start" class="button primary large" onClick={stopChanges}>

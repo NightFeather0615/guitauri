@@ -7,7 +7,7 @@
 import type * as alphaTab from "@coderline/alphatab";
 import { batch, type Signal, signal } from "@preact/signals";
 import { type Capture, type ChannelChoice, encodeWav, listInputs, startCapture } from "../audio";
-import { chordPitches, findChord } from "../chords";
+import { chordPitches, chordVoicings, findChord } from "../chords";
 import { Analyzer, type Frame } from "../dsp/analyzer";
 import { ChangeCounter } from "../dsp/changes";
 import { midiToName } from "../dsp/notes";
@@ -756,8 +756,8 @@ export async function startChanges(wanted: ChangesConfig): Promise<boolean> {
   changes = {
     config: wanted,
     counter: new ChangeCounter(
-      { pitches: chordPitches(first) },
-      { pitches: chordPitches(second) },
+      chordVoicings(first).map((pitches) => ({ pitches })),
+      chordVoicings(second).map((pitches) => ({ pitches })),
       judging.options,
       { strict: wanted.strict },
     ),

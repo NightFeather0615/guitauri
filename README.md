@@ -155,7 +155,10 @@ it began and whether it counted. A recording is kept for ten minutes at most.
 
 ## Chord changes
 
-Choose two chords, how long to count for, and press *Start*. After a countdown
+Choose two chords, how long to count for, and press *Start*. The chords to
+choose from are open chords, sevenths, suspended and added chords, chords over
+another bass note, power chords and a few barre chords; the list is for the
+first or the second chord, whichever is marked above it. After a countdown
 of three clicks, strum the two chords in turn, once each. Every time the chord
 that is due is heard, the count goes up and the other chord is due. Either
 chord may come first, and strumming a chord again changes nothing. Two clicks
@@ -173,6 +176,18 @@ with the same two chords.
     matter. Nor is a third chord caught: it is taken for whichever of the two
     it shares more notes with.
 *   **Strict**: every string of the chord has to sound, as in the other modes.
+
+A chord is known by its notes, not by where the fingers are. A fingering that
+doubles a note an octave up, or leaves such a double out, is the same chord:
+C add 9 with the first string open or on its third fret, A as a barre on the
+fifth fret. So is a power chord anywhere on the neck. Where another common
+fingering sounds other notes, it counts as well: G without its fifth string
+or as a barre, C as a barre.
+
+A chord over another bass note differs from the plain chord in that note
+alone, and a lower string that sounds a note of the chord is otherwise let
+pass. Between two such chords the bass note decides, also when every string
+is asked for.
 
 A strum is judged 0.2 s after it begins. It begins with an attack or, since
 a strum over strings that still ring often shows none, with a rise of the
@@ -242,11 +257,11 @@ player.
 
 *Export the course* saves every routine of a course into one file.
 
-The file is plain data, marked `"format": "guitauri-routines/2"`:
+The file is plain data, marked `"format": "guitauri-routines/3"`:
 
 ```json
 {
-  "format": "guitauri-routines/2",
+  "format": "guitauri-routines/3",
   "course": "First steps",
   "routines": [
     {
@@ -295,7 +310,7 @@ The fields, all optional but those marked:
 
 | Where | Field | What it holds |
 | --- | --- | --- |
-| File | `format` | Required: `guitauri-routines/2`. |
+| File | `format` | Required: `guitauri-routines/3`. |
 | | `course` | The course of every routine that names none. |
 | | `routines` | Required: 1 to 50 routines. |
 | Routine | `name`, `course` | Up to 120 characters each. |
@@ -319,8 +334,16 @@ The fields, all optional but those marked:
 | | `bpm` | For `timed`: a metronome at 30 to 300, or none. |
 
 A reference needs a label or an address. The chords are those of
-`src/chords.ts`: A, D, E, Am, Em, Dm, G, C, A7, D7, E7, G7, C7, B7, Fmaj7 and
-F. The built-in exercises are those of `src/exercises.ts`, such as
+`src/chords.ts`, named as here:
+
+*   Open: A, D, E, Am, Em, Dm, G, C, F.
+*   Sevenths: A7, D7, E7, G7, C7, B7, Fmaj7, Em7.
+*   Suspended and added: Asus2, Asus4, Dsus2, Dsus4, Esus4, A7sus4, Cadd9.
+*   Over another bass note: D/F#, G/B, C/G, Fmaj7/C.
+*   Power chords: E5, F5, F#5, G5, G#5, A5, Bb5, B5, C5, C#5, D5, Eb5.
+*   Barre: F#m, Bm, Cm, C#m.
+
+The built-in exercises are those of `src/exercises.ts`, such as
 `open-strings` and `c-major-scale`.
 
 To check a file written by hand or by a program, have the app's own reader
@@ -343,7 +366,8 @@ A file may come from anyone, so reading one is strict:
 *   Text is shown as text. Markup in a name stays the characters it is.
 *   A file of more than a million characters is not read, and a file marked
     with a later format is turned away with the advice to update. Files of
-    the first format, which had neither courses nor goals, are still read.
+    the earlier formats are still read: the first had neither courses nor
+    goals, the second fewer chords.
 *   Nothing in a file comes ticked off: a file is a plan to follow, and what
     someone made of it stays with them.
 *   Everything read gets new ids, so an imported routine never replaces one
@@ -450,8 +474,8 @@ at least 6 dB below the level gate, or room noise is taken for sound.
         listens from shortly before its time until the note is decided.
     *   `changes.ts`: tells two chords apart and counts the changes between
         them.
-*   `src/chords.ts`: the chords in open position that changes can be counted
-    between.
+*   `src/chords.ts`: the chords that changes can be counted between, each
+    with the ways to finger it that sound different notes.
 *   `src/score.ts`: turns an alphaTab score into the steps to play, in order,
     and the timing of each bar.
 *   `src/plan.ts`: lays a range of bars out as a pass, with the time of every
@@ -492,6 +516,10 @@ at least 6 dB below the level gate, or room noise is taken for sound.
 *   `test/`: tests of the detection core.
     *   `dsp.test.ts`, `verify.test.ts`, `tempo.test.ts`, `changes.test.ts`:
         synthesized plucks and strums.
+    *   `chords.test.ts`: every chord of `src/chords.ts`, strummed likewise:
+        that it is accepted as itself and as no other.
+    *   `chord-changes.test.ts`: changes to and from those chords, counted
+        loosely and strictly.
     *   `app.test.ts`: settings, history, routines, the plan for the day,
         and that the catalogues fill in the same things.
     *   `electric.test.ts`: an electric guitar plugged straight in, likewise
@@ -537,6 +565,17 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     There it follows 100 changes a minute; at 120, strums over the ringing
     chord before begin to go unnoticed.
 *   With loose judging a strum that is neither of the two chords can count.
+*   Of the chords that changes can be counted between, only the eight open
+    ones of the recordings have been played to the app on a real guitar. The
+    others, among them all power chords, barre chords and chords over another
+    bass note, have only been strummed by the synthesizer of the tests, which
+    damps the strings a chord leaves out. Strings that ring on from the chord
+    before make a chord fail when every string is asked for, and hide a chord
+    that differs from the one before only in lacking some of its notes, such
+    as A5 after A.
+*   Counting strictly needs the attack of every strum. On synthesized strums
+    it follows a change every second; at one every 0.8 s it begins to lose
+    strums over the chord before.
 *   Timed practice is not listened to: the app takes the player's word for
     the time.
 *   A routine file carries no scores; they have to be imported on their own.

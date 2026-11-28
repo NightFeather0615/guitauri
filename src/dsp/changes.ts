@@ -12,28 +12,44 @@ import {
   type VerifierOptions,
 } from "./verifier";
 
+/**
+ * A chord to listen for: the notes of each way to finger it, the usual one
+ * first. Most chords have one.
+ */
+export type Voicings = readonly Target[];
+
 /** Two chords, compiled for telling one from the other. */
 export interface ChordPair {
-  /** For each of the two chords, the fundamentals of its notes. */
+  /**
+   * For each of the two chords, the fundamentals of its notes: those that
+   * every way to finger it has.
+   */
   notes: [number[], number[]];
   /**
    * For each of the two chords, the fundamentals that give it away: those of
    * its notes that the other chord lacks, and that no note of the other
-   * chord has as an overtone.
+   * chord has as an overtone. Whichever way the two are fingered.
    */
   marks: [number[], number[]];
 }
 
-export function compilePair(a: Target, b: Target): ChordPair {
+export function compilePair(a: Voicings, b: Voicings): ChordPair {
+  /** The notes that every voicing has. */
+  const shared = (voicings: Voicings) =>
+    [...new Set(voicings[0]?.pitches ?? [])].filter((pitch) =>
+      voicings.every((voicing) => voicing.pitches.includes(pitch)),
+    );
+  /** The notes that any voicing has. */
+  const all = (voicings: Voicings) => [...new Set(voicings.flatMap((voicing) => [...voicing.pitches]))];
   const marksOf = (own: readonly number[], other: readonly number[]) =>
-    [...new Set(own)]
+    own
       .filter((pitch) => !other.includes(pitch))
       .map(frequencyOf)
       // Compiled without knowing the bin spacing; 40 cents decides here.
       .filter((frequency) => !other.some((pitch) => isPartialOf(frequency, frequencyOf(pitch), 0)));
   return {
-    notes: [[...new Set(a.pitches)].map(frequencyOf), [...new Set(b.pitches)].map(frequencyOf)],
-    marks: [marksOf(a.pitches, b.pitches), marksOf(b.pitches, a.pitches)],
+    notes: [shared(a).map(frequencyOf), shared(b).map(frequencyOf)],
+    marks: [marksOf(shared(a), all(b)), marksOf(shared(b), all(a))],
   };
 }
 
@@ -178,7 +194,8 @@ export class ChangeCounter {
 
   private readonly pair: ChordPair;
   private readonly hearing = new Hearing();
-  private readonly verifiers: [StepVerifier, StepVerifier];
+  /** For each chord, a verifier for every way to finger it. */
+  private readonly verifiers: [StepVerifier[], StepVerifier[]];
   /** Power of the last hops, oldest first. */
   private readonly powers: number[] = [];
   private strumAt: number | null = null;
@@ -189,17 +206,21 @@ export class ChangeCounter {
   private run = 0;
 
   constructor(
-    a: Target,
-    b: Target,
+    a: Voicings,
+    b: Voicings,
     private readonly options: VerifierOptions,
     change: Partial<ChangeOptions> = {},
   ) {
     this.pair = compilePair(a, b);
     // Chords that cannot be told apart by their marks are verified in full.
     this.strict = (change.strict ?? false) || !tellable(this.pair);
-    this.verifiers = [new StepVerifier(options, this.hearing), new StepVerifier(options, this.hearing)];
-    this.verifiers[0].setTarget(a);
-    this.verifiers[1].setTarget(b);
+    const verifiersOf = (voicings: Voicings) =>
+      voicings.map((voicing) => {
+        const verifier = new StepVerifier(options, this.hearing);
+        verifier.setTarget(voicing);
+        return verifier;
+      });
+    this.verifiers = [verifiersOf(a), verifiersOf(b)];
   }
 
   /** Feeds one frame; returns an event when a strum has been judged. */
@@ -251,12 +272,22 @@ export class ChangeCounter {
     return mean(SWELL_EARLIER, powers.length) >= 10 ** (SWELL_DB / 10) * mean(0, SWELL_EARLIER);
   }
 
-  /** Strict judging: the chord that a verifier accepts, note by note. */
+  /**
+   * Strict judging: the chord that a verifier accepts, note by note, in any
+   * of the ways to finger it.
+   */
   private verify(frame: Frame): 0 | 1 | null {
+    // A chord can pass for the other note by note: D over F sharp for D,
+    // whose verifier lets a lower string pass that sounds a note of the
+    // chord. The marks then say which of the two it is.
+    const shown = tellApart(frame.peaks, this.pair);
     let heard: 0 | 1 | null = null;
     for (const one of [0, 1] as const) {
-      if (this.verifiers[one].push(frame) && heard === null) {
-        heard = one;
+      // Every verifier takes in every frame, also once the chord is heard.
+      for (const verifier of this.verifiers[one]) {
+        if (verifier.push(frame) && heard === null && (shown === null || shown === one)) {
+          heard = one;
+        }
       }
     }
     return heard;
