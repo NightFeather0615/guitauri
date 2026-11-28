@@ -56,6 +56,11 @@ executable to `src-tauri/target/release/guitauri.exe`. The Rust side in
 `src-tauri/` only opens the window and updates the app; everything else lives in
 the web front end. There is no Android build yet.
 
+The window has no title bar of the system's. The page draws one: the name,
+room to drag the window by, and the buttons that minimize, maximize and close
+it. `pnpm tauri build --debug --no-bundle` builds the app without an installer
+and without the key, to try such things out.
+
 The icon is drawn twice, in `src-tauri/icons/icon.svg` and, with fewer and
 heavier lines for 32 pixels and below, in `icon-small.svg` next to it. The
 other files there are made from those two.

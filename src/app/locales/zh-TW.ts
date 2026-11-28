@@ -11,6 +11,10 @@ export const zhTW: Messages = {
   "common.strict": "嚴格",
 
   "nav.label": "主要導覽",
+  "window.minimize": "最小化",
+  "window.maximize": "最大化",
+  "window.restore": "還原",
+  "window.close": "關閉",
   "nav.today": "今日",
   "nav.library": "曲庫",
   "nav.practice": "練習",

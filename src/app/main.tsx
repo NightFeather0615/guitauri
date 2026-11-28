@@ -1,5 +1,6 @@
 import { effect } from "@preact/signals";
 import { render } from "preact";
+import { isDesktopApp } from "../update";
 import { piece, refreshDevices, settings } from "./engine";
 import { locale, type MessageKey, resolveLocale, t } from "./i18n";
 import { hrefTo, route, startStore, type View } from "./store";
@@ -9,6 +10,7 @@ import { Practice } from "./views/Practice";
 import { Routine } from "./views/Routine";
 import { Setup } from "./views/Setup";
 import { Timer } from "./views/Timer";
+import { TitleBar } from "./views/TitleBar";
 import { Today } from "./views/Today";
 // Numerals and Latin text; other scripts fall back to the fonts of the
 // system, so that the app asks nothing of the network.
@@ -52,9 +54,12 @@ function Rail() {
   const current = shown === "changes" ? "library" : shown === "routine" || shown === "timer" ? "today" : shown;
   return (
     <nav class="rail" aria-label={t("nav.label")}>
-      <div class="brand">
-        <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="Guitauri" width="44" height="44" />
-      </div>
+      {/* In the desktop app the title bar carries the name. */}
+      {!isDesktopApp() && (
+        <div class="brand">
+          <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="Guitauri" width="44" height="44" />
+        </div>
+      )}
       {DESTINATIONS.map((view) => (
         <a
           key={view}
@@ -74,20 +79,26 @@ function Rail() {
 function App() {
   const view = route.value.view;
   return (
-    <div class="shell">
-      <Rail />
-      <main class="page">
-        {view === "today" && <Today />}
-        {view === "library" && <Library />}
-        {view === "practice" && <Practice />}
-        {view === "changes" && <Changes />}
-        {view === "routine" && <Routine />}
-        {view === "timer" && <Timer />}
-        {view === "setup" && <Setup />}
-      </main>
-    </div>
+    <>
+      {isDesktopApp() && <TitleBar />}
+      <div class="shell">
+        <Rail />
+        <main class="page">
+          {view === "today" && <Today />}
+          {view === "library" && <Library />}
+          {view === "practice" && <Practice />}
+          {view === "changes" && <Changes />}
+          {view === "routine" && <Routine />}
+          {view === "timer" && <Timer />}
+          {view === "setup" && <Setup />}
+        </main>
+      </div>
+    </>
   );
 }
+
+// The desktop app draws its own title bar, under which the page scrolls.
+document.documentElement.classList.toggle("desktop", isDesktopApp());
 
 // The interface follows the language that is set, and says so to the page,
 // which picks fonts and hyphenation by it.

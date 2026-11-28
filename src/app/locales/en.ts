@@ -13,6 +13,10 @@ export const en = {
   "common.strict": "Strict",
 
   "nav.label": "Main navigation",
+  "window.minimize": "Minimize",
+  "window.maximize": "Maximize",
+  "window.restore": "Restore",
+  "window.close": "Close",
   "nav.today": "Today",
   "nav.library": "Library",
   "nav.practice": "Practice",

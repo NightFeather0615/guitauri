@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
-  "description": "lets the desktop app update and restart itself",
+  "description": "lets the desktop app update and restart itself, and lets the title bar it draws move, minimize, maximize and close the window",
   "platforms": [
     "linux",
     "macOS",
@@ -12,6 +12,10 @@
   ],
   "permissions": [
     "updater:default",
-    "process:allow-restart"
+    "process:allow-restart",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close"
   ]
 }

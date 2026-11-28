@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "Guitauri",
+        "decorations": false,
         "width": 1200,
         "height": 900,
         "resizable": true,
