@@ -345,8 +345,8 @@ A reference needs a label or an address. The chords are those of
 
 The built-in exercises are those of `src/exercises.ts`: `open-strings`,
 `c-major-scale`, `low-chromatic`, `repeated-notes`, `legato`, `open-chords`,
-`chord-changes`, `similar-chords`, `e-minor-pentatonic`, `a-minor-pentatonic`
-and `c-major-open`.
+`chord-changes`, `similar-chords`, `e-minor-pentatonic`, `a-minor-pentatonic`,
+`a-minor-pentatonic-legato` and `c-major-open`.
 
 To check a file written by hand or by a program, have the app's own reader
 go through it:

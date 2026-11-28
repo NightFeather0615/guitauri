@@ -28,6 +28,7 @@ export const en = {
   "exercise.similar-chords": "Chords a finger apart (E/Em, A/Am, D/Dm)",
   "exercise.e-minor-pentatonic": "E minor pentatonic scale, open position",
   "exercise.a-minor-pentatonic": "A minor pentatonic scale, fifth position",
+  "exercise.a-minor-pentatonic-legato": "A minor pentatonic scale with hammer-ons and pull-offs",
   "exercise.c-major-open": "C major scale across all six strings",
 
   "input.needsSecure": "The microphone only works on localhost or over HTTPS.",

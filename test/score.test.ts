@@ -51,6 +51,13 @@ describe("built-in exercises", () => {
     }
   });
 
+  test("the pentatonic scale with hammer-ons plucks one note on a string and slurs the other", () => {
+    const plain = exercise("a-minor-pentatonic");
+    const slurred = exercise("a-minor-pentatonic-legato");
+    expect(slurred.map((s) => s.pitches)).toEqual(plain.map((s) => s.pitches));
+    expect(slurred.map((s) => s.legato)).toEqual(plain.map((_, i) => i % 2 === 1));
+  });
+
   test("the long C major scale covers the open position and ends where it began", () => {
     const pitches = exercise("c-major-open").map((s) => s.pitches[0]);
     const natural = [0, 2, 4, 5, 7, 9, 11];
@@ -95,6 +102,24 @@ describe.each(CONDITIONS)("the scales, played, $name", ({ noise, highPass }) => 
       expect(result.acceptedAt - notes[i].start, `note ${i}`).toBeGreaterThan(0);
       expect(result.acceptedAt - notes[i].start, `note ${i}`).toBeLessThan(0.3);
     });
+  });
+  test("the scale with hammer-ons and pull-offs is accepted with every other note slurred", () => {
+    const steps = exercise("a-minor-pentatonic-legato");
+    const gap = 0.5;
+    // A slurred note comes in quietly and without the attack of a pick.
+    const notes = steps.map((step, i) => ({
+      midi: step.pitches[0],
+      start: 0.2 + i * gap,
+      string: step.position?.string,
+      ...(step.legato ? { legato: true, amplitude: 0.12 } : {}),
+    }));
+    const signal = synthesize(notes, { duration: 0.2 + steps.length * gap + 0.5, noise, highPass });
+    const session = new WaitModeSession(steps, DEFAULT_VERIFIER_OPTIONS);
+    analyze(signal, (frame) => {
+      session.push(frame);
+    });
+    expect(session.results.length).toBe(steps.length);
+    expect(session.results.map((result) => result.via === "legato")).toEqual(steps.map((step) => step.legato));
   });
 });
 

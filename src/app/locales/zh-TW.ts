@@ -26,6 +26,7 @@ export const zhTW: Messages = {
   "exercise.similar-chords": "只差一指的和弦（E/Em、A/Am、D/Dm）",
   "exercise.e-minor-pentatonic": "E 小調五聲音階（開放把位）",
   "exercise.a-minor-pentatonic": "A 小調五聲音階（第五把位）",
+  "exercise.a-minor-pentatonic-legato": "A 小調五聲音階（搥弦與勾弦）",
   "exercise.c-major-open": "C 大調音階（六條弦）",
 
   "input.needsSecure": "這個頁面需要在 localhost 或 HTTPS 下開啟才能使用麥克風。",

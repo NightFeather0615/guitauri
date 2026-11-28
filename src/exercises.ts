@@ -67,6 +67,13 @@ export const EXERCISES: Exercise[] = [
 :4 5.6 8.6 5.5 7.5 | 5.4 7.4 5.3 7.3 | 5.2 8.2 5.1 8.1 | 8.1 5.1 8.2 5.2 | 7.3 5.3 7.4 5.4 | 7.5 5.5 8.6 5.6`,
   },
   {
+    // Two notes on every string: the first plucked, the second hammered on
+    // going up and pulled off coming down.
+    id: "a-minor-pentatonic-legato",
+    tex: `\\tempo 60
+:4 5.6 {h} 8.6 5.5 {h} 7.5 | 5.4 {h} 7.4 5.3 {h} 7.3 | 5.2 {h} 8.2 5.1 {h} 8.1 | 8.1 {h} 5.1 8.2 {h} 5.2 | 7.3 {h} 5.3 7.4 {h} 5.4 | 7.5 {h} 5.5 8.6 {h} 5.6`,
+  },
+  {
     // Up from the C on the fifth string to the top, down to the open sixth
     // string, and back to where it began.
     id: "c-major-open",
