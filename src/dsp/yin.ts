@@ -14,6 +14,71 @@ export function frequencyToMidi(frequency: number): number {
 }
 
 /**
+ * A radix-2 FFT in double precision, for the correlation below: there, small
+ * differences of large sums are what matters.
+ */
+class Transform {
+  private readonly cos: Float64Array;
+  private readonly sin: Float64Array;
+  private readonly reversed: Uint32Array;
+
+  constructor(readonly size: number) {
+    if (size < 2 || (size & (size - 1)) !== 0) {
+      throw new Error(`FFT size must be a power of two, got ${size}`);
+    }
+    this.cos = new Float64Array(size / 2);
+    this.sin = new Float64Array(size / 2);
+    for (let i = 0; i < size / 2; i++) {
+      this.cos[i] = Math.cos((2 * Math.PI * i) / size);
+      this.sin[i] = Math.sin((2 * Math.PI * i) / size);
+    }
+    const bits = Math.log2(size);
+    this.reversed = new Uint32Array(size);
+    for (let i = 0; i < size; i++) {
+      let r = 0;
+      for (let b = 0; b < bits; b++) {
+        r |= ((i >> b) & 1) << (bits - 1 - b);
+      }
+      this.reversed[i] = r;
+    }
+  }
+
+  /** Transforms the complex signal in `re` and `im` in place. */
+  forward(re: Float64Array, im: Float64Array): void {
+    const n = this.size;
+    for (let i = 0; i < n; i++) {
+      const j = this.reversed[i];
+      if (j > i) {
+        const tr = re[i];
+        re[i] = re[j];
+        re[j] = tr;
+        const ti = im[i];
+        im[i] = im[j];
+        im[j] = ti;
+      }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const half = len >> 1;
+      const step = n / len;
+      for (let start = 0; start < n; start += len) {
+        for (let k = 0; k < half; k++) {
+          const wr = this.cos[k * step];
+          const wi = -this.sin[k * step];
+          const a = start + k;
+          const b = a + half;
+          const xr = re[b] * wr - im[b] * wi;
+          const xi = re[b] * wi + im[b] * wr;
+          re[b] = re[a] - xr;
+          im[b] = im[a] - xi;
+          re[a] += xr;
+          im[a] += xi;
+        }
+      }
+    }
+  }
+}
+
+/**
  * YIN pitch detector (de Cheveigné and Kawahara, 2002).
  *
  * It works on periodicity, so it still finds a low note whose fundamental a
@@ -27,6 +92,14 @@ export class YinDetector {
   private readonly integration: number;
   private readonly threshold: number;
   private readonly cmnd: Float32Array;
+  private readonly transform: Transform;
+  /** The beginning of the buffer, as long as the sums run, and the whole. */
+  private readonly headRe: Float64Array;
+  private readonly headIm: Float64Array;
+  private readonly wholeRe: Float64Array;
+  private readonly wholeIm: Float64Array;
+  /** For each index, the energy of the samples before it. */
+  private readonly energy: Float64Array;
 
   constructor(
     sampleRate: number,
@@ -47,6 +120,12 @@ export class YinDetector {
     this.integration = bufferSize - this.tauMax - 1;
     this.threshold = threshold;
     this.cmnd = new Float32Array(this.tauMax + 2);
+    this.transform = new Transform(bufferSize);
+    this.headRe = new Float64Array(bufferSize);
+    this.headIm = new Float64Array(bufferSize);
+    this.wholeRe = new Float64Array(bufferSize);
+    this.wholeIm = new Float64Array(bufferSize);
+    this.energy = new Float64Array(bufferSize + 1);
   }
 
   /** Estimates the pitch of the last `bufferSize` samples of `input`. */
@@ -58,15 +137,42 @@ export class YinDetector {
     const { cmnd, tauMax, tauMin, integration } = this;
     const last = tauMax + 1;
 
+    // The difference function: for each lag, the sum over the first
+    // `integration` samples of the squared difference between a sample and
+    // the one a lag later. Multiplied out, that is the energy of the first
+    // samples, plus the energy of those a lag later, minus twice their
+    // correlation. The correlations of all lags come from three transforms
+    // instead of one sum per lag, which is what made this the costliest
+    // part of the analysis by far.
+    const n = this.bufferSize;
+    const { headRe, headIm, wholeRe, wholeIm, energy } = this;
+    for (let i = 0; i < n; i++) {
+      const sample = input[offset + i];
+      headRe[i] = i < integration ? sample : 0;
+      headIm[i] = 0;
+      wholeRe[i] = sample;
+      wholeIm[i] = 0;
+      energy[i + 1] = energy[i] + sample * sample;
+    }
+    this.transform.forward(headRe, headIm);
+    this.transform.forward(wholeRe, wholeIm);
+    // The conjugate of the one spectrum times the other, conjugated once
+    // more so that a forward transform takes it back. No lag wraps around:
+    // the last sample that the longest lag reaches is the last of the buffer.
+    for (let k = 0; k < n; k++) {
+      const re = headRe[k] * wholeRe[k] + headIm[k] * wholeIm[k];
+      const im = headRe[k] * wholeIm[k] - headIm[k] * wholeRe[k];
+      headRe[k] = re;
+      headIm[k] = -im;
+    }
+    this.transform.forward(headRe, headIm);
+
     // Cumulative mean normalized difference function.
     cmnd[0] = 1;
     let running = 0;
     for (let tau = 1; tau <= last; tau++) {
-      let sum = 0;
-      for (let j = 0; j < integration; j++) {
-        const delta = input[offset + j] - input[offset + j + tau];
-        sum += delta * delta;
-      }
+      const correlation = headRe[tau] / n;
+      const sum = Math.max(0, energy[integration] + energy[tau + integration] - energy[tau] - 2 * correlation);
       running += sum;
       cmnd[tau] = running > 0 ? (sum * tau) / running : 1;
     }
