@@ -1,5 +1,6 @@
 import { effect } from "@preact/signals";
 import { render } from "preact";
+import { useEffect, useRef } from "preact/hooks";
 import { isDesktopApp } from "../update";
 import { piece, refreshDevices, settings } from "./engine";
 import { locale, type MessageKey, resolveLocale, t } from "./i18n";
@@ -93,13 +94,18 @@ function Rail() {
 }
 
 function App() {
-  const view = route.value.view;
+  const { view, arg } = route.value;
+  const page = useRef<HTMLElement>(null);
+  // The page scrolls on its own, so another screen has to be put at its top.
+  useEffect(() => {
+    page.current?.scrollTo(0, 0);
+  }, [view, arg]);
   return (
     <>
       {isDesktopApp() && <TitleBar />}
       <div class="shell">
         <Rail />
-        <main class="page">
+        <main class="page" ref={page}>
           {view === "today" && <Today />}
           {view === "courses" && <Courses />}
           {view === "course" && <Course />}
@@ -117,7 +123,7 @@ function App() {
   );
 }
 
-// The desktop app draws its own title bar, under which the page scrolls.
+// The desktop app draws its own title bar, above the rail and the page.
 document.documentElement.classList.toggle("desktop", isDesktopApp());
 
 // The interface follows the language that is set, and says so to the page,

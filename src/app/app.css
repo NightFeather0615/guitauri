@@ -111,15 +111,29 @@ p {
 
 /* --- Shell ---------------------------------------------------------------- */
 
-.shell {
+/*
+ * The window is filled once: the rail stays where it is, and the rail and
+ * the page each scroll on their own when they are longer than the window.
+ */
+body {
+  overflow: hidden;
+}
+
+#app {
   display: flex;
-  flex-wrap: wrap;
-  min-height: 100vh;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.shell {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
 }
 
 .rail {
-  flex: 1 0 88px;
-  max-width: 100%;
+  flex: 0 0 88px;
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -127,6 +141,8 @@ p {
   padding: 16px 10px;
   background: var(--surface);
   border-right: 1px solid var(--line);
+  overflow: hidden auto;
+  scrollbar-width: thin;
 }
 
 .brand {
@@ -141,26 +157,7 @@ p {
   margin: 0 auto;
 }
 
-/*
- * The desktop app: a title bar drawn by the page, which stays where it is
- * while what is under it scrolls.
- */
-.desktop body {
-  overflow: hidden;
-}
-
-.desktop #app {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-}
-
-.desktop .shell {
-  flex: 1 1 0;
-  min-height: 0;
-  overflow: auto;
-}
-
+/* The desktop app: a title bar drawn by the page, above the rail and the page. */
 .titlebar {
   flex: 0 0 36px;
   display: flex;
@@ -199,7 +196,8 @@ p {
 }
 
 .rail a {
-  flex: 1 0 68px;
+  flex: 1 1 68px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -217,9 +215,12 @@ p {
 }
 
 .page {
-  flex: 999 1 560px;
+  flex: 1 1 0;
   min-width: 0;
   padding: 24px 32px 32px;
+  overflow-y: auto;
+  /* What is placed out of the flow, such as text for screen readers only, scrolls along. */
+  position: relative;
 }
 
 .column {
@@ -801,6 +802,8 @@ p {
 .table-scroll {
   overflow-x: auto;
   padding: 0;
+  /* Keeps what its cells place out of the flow inside, so that it is scrolled and cut off with them. */
+  position: relative;
 }
 
 table {
@@ -1168,10 +1171,20 @@ td:last-child {
     padding: 16px;
   }
 
+  /* Too narrow for the rail at the side: it lies across the top, and the page scrolls under it. */
+  .shell {
+    flex-direction: column;
+  }
+
   .rail {
+    flex: 0 0 auto;
     border-right: 0;
     border-bottom: 1px solid var(--line);
     padding: 8px;
+  }
+
+  .page {
+    min-height: 0;
   }
 
   .brand {
