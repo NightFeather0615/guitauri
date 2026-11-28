@@ -56,6 +56,10 @@ executable to `src-tauri/target/release/guitauri.exe`. The Rust side in
 `src-tauri/` only opens the window and updates the app; everything else lives in
 the web front end. There is no Android build yet.
 
+The icon is drawn twice, in `src-tauri/icons/icon.svg` and, with fewer and
+heavier lines for 32 pixels and below, in `icon-small.svg` next to it. The
+other files there are made from those two.
+
 A build signs the installer, so the private key has to be in the environment, or
 the build fails:
 
@@ -538,6 +542,8 @@ at least 6 dB below the level gate, or room noise is taken for sound.
         list it in `i18n.ts`. The rest of the code holds no interface text:
         what lies behind the screens hands them message keys.
     *   `views/`: the screens.
+*   `public/`: what is served as it is: the audio worklet, the icon of the
+    page, and the fonts and sounds that alphaTab's plugin copies there.
 *   `src-tauri/`: the shell of the desktop app (Rust). It opens the window,
     updates the app, and hands links to the browser of the system.
 *   `test/`: tests of the detection core.

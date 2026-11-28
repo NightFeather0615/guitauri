@@ -52,7 +52,9 @@ function Rail() {
   const current = shown === "changes" ? "library" : shown === "routine" || shown === "timer" ? "today" : shown;
   return (
     <nav class="rail" aria-label={t("nav.label")}>
-      <div class="brand">Guitauri</div>
+      <div class="brand">
+        <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="Guitauri" width="44" height="44" />
+      </div>
       {DESTINATIONS.map((view) => (
         <a
           key={view}
