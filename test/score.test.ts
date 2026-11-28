@@ -1,10 +1,12 @@
 import * as alphaTab from "@coderline/alphatab";
 import { describe, expect, test } from "vitest";
-import { compileTarget } from "../src/dsp/verifier";
+import { WaitModeSession } from "../src/dsp/session";
+import { compileTarget, DEFAULT_VERIFIER_OPTIONS } from "../src/dsp/verifier";
 import { EXERCISES } from "../src/exercises";
 import { DEFAULT_SPEED_RULE, nextSpeed, planPass, summarize } from "../src/plan";
 import { barsOf, extractSteps } from "../src/score";
-import { pitchesOf, SHAPES } from "./synth";
+import { analyze, CONDITIONS } from "./helpers";
+import { pitchesOf, SHAPES, synthesize } from "./synth";
 
 function parse(tex: string): alphaTab.model.Score {
   const importer = new alphaTab.importer.AlphaTexImporter();
@@ -37,6 +39,27 @@ describe("built-in exercises", () => {
     expect(steps.slice(0, 8).map((s) => s.pitches[0])).toEqual([48, 50, 52, 53, 55, 57, 59, 60]);
   });
 
+  test("the pentatonic scales go up over all six strings and back", () => {
+    const up = (id: string) => exercise(id).slice(0, 12).map((s) => s.pitches[0]);
+    // E G A B D, from the open sixth string.
+    expect(up("e-minor-pentatonic")).toEqual([40, 43, 45, 47, 50, 52, 55, 57, 59, 62, 64, 67]);
+    // A C D E G, from the fifth fret of the sixth string.
+    expect(up("a-minor-pentatonic")).toEqual([45, 48, 50, 52, 55, 57, 60, 62, 64, 67, 69, 72]);
+    for (const id of ["e-minor-pentatonic", "a-minor-pentatonic"]) {
+      const pitches = exercise(id).map((s) => s.pitches[0]);
+      expect(pitches.slice(12)).toEqual(pitches.slice(0, 12).reverse());
+    }
+  });
+
+  test("the long C major scale covers the open position and ends where it began", () => {
+    const pitches = exercise("c-major-open").map((s) => s.pitches[0]);
+    const natural = [0, 2, 4, 5, 7, 9, 11];
+    expect(pitches.every((pitch) => natural.includes(pitch % 12))).toBe(true);
+    expect([pitches[0], Math.max(...pitches), Math.min(...pitches), pitches.at(-1)]).toEqual([48, 67, 40, 48]);
+    // By step throughout: never more than a whole tone at a time.
+    expect(pitches.slice(1).every((pitch, i) => Math.abs(pitch - pitches[i]) <= 2)).toBe(true);
+  });
+
   test("chords match the shapes used by the detector tests", () => {
     const steps = exercise("open-chords");
     const names = ["Em", "G", "C", "D", "Am", "E", "A", "Dm"];
@@ -48,6 +71,30 @@ describe("built-in exercises", () => {
     expect(steps.slice(0, 4).map((s) => s.pitches[0])).toEqual([55, 57, 57, 55]);
     // Plucked, hammered on, plucked, pulled off.
     expect(steps.slice(0, 4).map((s) => s.legato)).toEqual([false, true, false, true]);
+  });
+});
+
+describe.each(CONDITIONS)("the scales, played, $name", ({ noise, highPass }) => {
+  // Each note on the string the score names, so that it rings until the
+  // next note on that string, over whatever the other strings still sound.
+  test.each(["e-minor-pentatonic", "a-minor-pentatonic", "c-major-open"])("%s is accepted note by note", (id) => {
+    const steps = exercise(id);
+    const gap = 0.5;
+    const notes = steps.map((step, i) => ({
+      midi: step.pitches[0],
+      start: 0.2 + i * gap,
+      string: step.position?.string,
+    }));
+    const signal = synthesize(notes, { duration: 0.2 + steps.length * gap + 0.5, noise, highPass });
+    const session = new WaitModeSession(steps, DEFAULT_VERIFIER_OPTIONS);
+    analyze(signal, (frame) => {
+      session.push(frame);
+    });
+    expect(session.results.length).toBe(steps.length);
+    session.results.forEach((result, i) => {
+      expect(result.acceptedAt - notes[i].start, `note ${i}`).toBeGreaterThan(0);
+      expect(result.acceptedAt - notes[i].start, `note ${i}`).toBeLessThan(0.3);
+    });
   });
 });
 

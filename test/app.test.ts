@@ -45,6 +45,7 @@ import {
   planToday,
 } from "../src/app/today";
 import { CHORDS, findChord } from "../src/chords";
+import { EXERCISES } from "../src/exercises";
 import { DEFAULT_VERIFIER_OPTIONS } from "../src/dsp/verifier";
 
 /** Noon on a day of November 2026; the 28th is a Saturday. */
@@ -631,7 +632,7 @@ describe("routines as files", () => {
     expect("error" in second ? null : second.routines[0]).toMatchObject({ name: "Week two", course: "First steps" });
   });
 
-  test("the chords that the README names for files are those of the app", () => {
+  test("the chords and exercises that the README names for files are those of the app", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     const listed = (from: string, to: string) => readme.slice(readme.indexOf(from), readme.indexOf(to));
     const chords = listed("*   Open: A, D, E", "The built-in exercises are those")
@@ -639,6 +640,8 @@ describe("routines as files", () => {
       .flatMap((line) => line.replace(/^.*: /, "").replace(/\.$/, "").split(", "))
       .filter((name) => name !== "");
     expect(chords).toEqual(CHORDS.map((chord) => chord.name));
+    const exercises = [...listed("The built-in exercises are those", "To check a file").matchAll(/`([a-z-]+)`/g)];
+    expect(exercises.map((match) => match[1])).toEqual(EXERCISES.map((exercise) => exercise.id));
   });
 
   test("a file says what it is, and anything else is turned away", () => {

@@ -343,8 +343,10 @@ A reference needs a label or an address. The chords are those of
 *   Power chords: E5, F5, F#5, G5, G#5, A5, Bb5, B5, C5, C#5, D5, Eb5.
 *   Barre: F#m, Bm, Cm, C#m.
 
-The built-in exercises are those of `src/exercises.ts`, such as
-`open-strings` and `c-major-scale`.
+The built-in exercises are those of `src/exercises.ts`: `open-strings`,
+`c-major-scale`, `low-chromatic`, `repeated-notes`, `legato`, `open-chords`,
+`chord-changes`, `similar-chords`, `e-minor-pentatonic`, `a-minor-pentatonic`
+and `c-major-open`.
 
 To check a file written by hand or by a program, have the app's own reader
 go through it:
@@ -573,6 +575,8 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     before make a chord fail when every string is asked for, and hide a chord
     that differs from the one before only in lacking some of its notes, such
     as A5 after A.
+*   The scales added last, the two pentatonic ones and the long C major
+    scale, have likewise only been played by the synthesizer.
 *   Counting strictly needs the attack of every strum. On synthesized strums
     it follows a change every second; at one every 0.8 s it begins to lose
     strums over the chord before.

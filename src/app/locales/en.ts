@@ -26,6 +26,9 @@ export const en = {
   "exercise.open-chords": "Open chords (Em G C D Am E A Dm)",
   "exercise.chord-changes": "Chord changes (G C D Em Am)",
   "exercise.similar-chords": "Chords a finger apart (E/Em, A/Am, D/Dm)",
+  "exercise.e-minor-pentatonic": "E minor pentatonic scale, open position",
+  "exercise.a-minor-pentatonic": "A minor pentatonic scale, fifth position",
+  "exercise.c-major-open": "C major scale across all six strings",
 
   "input.needsSecure": "The microphone only works on localhost or over HTTPS.",
   "input.failed": "Could not open the microphone: {reason}",
