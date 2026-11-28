@@ -5,13 +5,16 @@ import { piece, refreshDevices, settings } from "./engine";
 import { locale, type MessageKey, resolveLocale, t } from "./i18n";
 import { hrefTo, route, startStore, type View } from "./store";
 import { Changes } from "./views/Changes";
+import { Course, Courses } from "./views/Courses";
 import { Library } from "./views/Library";
 import { Practice } from "./views/Practice";
 import { Routine } from "./views/Routine";
 import { Setup } from "./views/Setup";
+import { Strum } from "./views/Strum";
 import { Timer } from "./views/Timer";
 import { TitleBar } from "./views/TitleBar";
 import { Today } from "./views/Today";
+import { Tuning } from "./views/Tuning";
 // Numerals and Latin text; other scripts fall back to the fonts of the
 // system, so that the app asks nothing of the network.
 import "@fontsource/space-grotesk/500.css";
@@ -19,15 +22,21 @@ import "@fontsource/space-grotesk/700.css";
 import "./app.css";
 
 /** The screens that the rail leads to. */
-type Destination = Exclude<View, "changes" | "routine" | "timer">;
+type Destination = Exclude<View, "course" | "changes" | "strum" | "tuning" | "routine" | "timer">;
 
-const DESTINATIONS: readonly Destination[] = ["today", "library", "practice", "setup"];
+const DESTINATIONS: readonly Destination[] = ["today", "courses", "library", "practice", "setup"];
 
 const ICONS: Record<Destination, preact.JSX.Element> = {
   today: (
     <>
       <rect x="3" y="5" width="18" height="16" rx="2" />
       <path d="M3 10h18M8 3v4M16 3v4" />
+    </>
+  ),
+  courses: (
+    <>
+      <path d="M4 5.5h6.5a2 2 0 0 1 2 2V20a2 2 0 0 0-2-2H4z" />
+      <path d="M20 5.5h-5.5a2 2 0 0 0-2 2V20a2 2 0 0 1 2-2H20z" />
     </>
   ),
   library: <path d="M5 4v16M10 4v16M14.5 5.5l4 14.5" />,
@@ -48,10 +57,17 @@ const ICONS: Record<Destination, preact.JSX.Element> = {
 };
 
 function Rail() {
-  // Counting chord changes is reached from the library; a routine and the
-  // timer of one of its items, from the plan for today.
+  // The drills are reached from the library; a routine and the timer of
+  // one of its items, from the plan for today.
   const shown = route.value.view;
-  const current = shown === "changes" ? "library" : shown === "routine" || shown === "timer" ? "today" : shown;
+  const current =
+    shown === "changes" || shown === "strum" || shown === "tuning"
+      ? "library"
+      : shown === "course"
+        ? "courses"
+        : shown === "routine" || shown === "timer"
+          ? "today"
+          : shown;
   return (
     <nav class="rail" aria-label={t("nav.label")}>
       {/* In the desktop app the title bar carries the name. */}
@@ -85,9 +101,13 @@ function App() {
         <Rail />
         <main class="page">
           {view === "today" && <Today />}
+          {view === "courses" && <Courses />}
+          {view === "course" && <Course />}
           {view === "library" && <Library />}
           {view === "practice" && <Practice />}
           {view === "changes" && <Changes />}
+          {view === "strum" && <Strum />}
+          {view === "tuning" && <Tuning />}
           {view === "routine" && <Routine />}
           {view === "timer" && <Timer />}
           {view === "setup" && <Setup />}

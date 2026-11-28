@@ -2,6 +2,9 @@ import { EXERCISES, readChordCheck } from "../exercises";
 import {
   bestChanges,
   bestSpeed,
+  bestStrum,
+  strumSource,
+  TUNING_SOURCE,
   changesSource,
   dayOf,
   lastRecord,
@@ -24,7 +27,14 @@ export interface PracticeSetup {
    * for a pair of chords, or {@link timedSource} for a timed item.
    */
   source: string;
-  mode: "wait" | "tempo" | "changes" | "timed";
+  mode: "wait" | "tempo" | "changes" | "timed" | "strum" | "tuning";
+  /** Strumming: the pattern, the beats of its bar, the tempo and the bars of a run. */
+  pattern?: string;
+  beats?: number;
+  bpm?: number;
+  bars?: number;
+  /** Tuning: how close to its pitch a string has to be, in cents. */
+  cents?: number;
   /** Tempo mode: the speed to begin at, in percent. */
   speed: number;
   /** Tempo mode: whether to loop and speed up. */
@@ -131,6 +141,27 @@ function describeDone(
     }
     const seconds = today.reduce((sum, record) => sum + record.seconds, 0);
     return { key: "plan.timedPart", params: { minutes: Math.max(1, Math.round(seconds / 60)) } };
+  }
+  if (item.mode === "strum") {
+    // The run in which most strokes came on time says how it went.
+    const runs = today.filter((record) => record.mode === "strum" && record.finished && record.strokes > 0);
+    const most = runs.reduce<(typeof runs)[number] | null>(
+      (top, record) =>
+        record.mode === "strum" && (top === null || top.mode !== "strum" || record.hits / record.strokes > top.hits / top.strokes)
+          ? record
+          : top,
+      null,
+    );
+    return most === null || most.mode !== "strum"
+      ? { key: "plan.changesStopped" }
+      : { key: "plan.strum", params: { hits: most.hits, strokes: most.strokes } };
+  }
+  if (item.mode === "tuning") {
+    if (today.some((record) => record.mode === "tuning" && record.finished)) {
+      return { key: "plan.tuned" };
+    }
+    const tuned = today.reduce((most, record) => (record.mode === "tuning" ? Math.max(most, record.tuned) : most), 0);
+    return { key: "plan.tunedPart", params: { tuned } };
   }
   if (item.mode === "changes") {
     const rate = best(bestChanges);
@@ -257,6 +288,32 @@ function planItem(item: RoutineItem, before: readonly PracticeRecord[]): Planned
         : changesDetail(item.seconds, bestChanges(before, source)),
     };
   }
+  if (item.kind === "strum") {
+    const { pattern, beats, bpm, bars } = item;
+    return {
+      ...kept,
+      source: strumSource(pattern, beats),
+      mode: "strum",
+      speed: 100,
+      loop: false,
+      pattern,
+      beats,
+      bpm,
+      bars,
+      detail: { key: "plan.strumAt", params: { bpm, bars } },
+    };
+  }
+  if (item.kind === "tuning") {
+    return {
+      ...kept,
+      source: TUNING_SOURCE,
+      mode: "tuning",
+      speed: 100,
+      loop: false,
+      cents: item.cents,
+      detail: { key: "plan.tuning", params: { cents: item.cents } },
+    };
+  }
   return {
     ...kept,
     source: timedSource(item.id),
@@ -296,7 +353,8 @@ export interface GoalState {
   met: boolean;
   /**
    * For changes, the most a minute so far; for a speed, the highest at which
-   * a pass went well. Null when there is none yet.
+   * a pass went well; for strumming, the fastest tempo of a run that went
+   * well. Null when there is none yet.
    */
   best: number | null;
 }
@@ -310,6 +368,10 @@ export function goalStates(routine: Routine, records: readonly PracticeRecord[])
     if (goal.kind === "speed") {
       const best = bestSpeed(records, goal.piece);
       return { goal, met: (best ?? 0) >= goal.speed, best };
+    }
+    if (goal.kind === "strum") {
+      const best = bestStrum(records, strumSource(goal.pattern, goal.beats));
+      return { goal, met: (best ?? 0) >= goal.bpm, best };
     }
     const best = bestChanges(records, changesSource(goal.chords));
     return { goal, met: (best ?? 0) >= goal.perMinute, best };

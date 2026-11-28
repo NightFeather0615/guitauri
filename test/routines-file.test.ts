@@ -16,15 +16,15 @@ const path = process.env.ROUTINES;
 
 /**
  * What a file states, as reading is meant to change it and no further: ids
- * are made anew, nothing comes ticked off, and an address is written out in
- * full.
+ * are made anew, nothing comes ticked off, an address is written out in
+ * full, and the title of a course is read into the course, not the routine.
  */
 function stated(value: unknown, key = ""): unknown {
   if (Array.isArray(value)) {
     return value.map((one) => stated(one));
   }
   if (typeof value === "object" && value !== null) {
-    const fields = Object.entries(value).filter(([name]) => name !== "id" && name !== "met");
+    const fields = Object.entries(value).filter(([name]) => name !== "id" && name !== "met" && name !== "course");
     return Object.fromEntries(fields.map(([name, one]) => [name, stated(one, name)]));
   }
   if (key === "url" && typeof value === "string" && URL.canParse(value)) {
@@ -41,14 +41,21 @@ test.skipIf(path === undefined)("the file is read as it stands", () => {
   }
   for (const routine of read.routines) {
     const minutes = routine.items.reduce((sum, item) => sum + item.minutes, 0);
+    const course = read.courses.find((one) => one.routines.includes(routine.id));
     console.log(
-      `${routine.course === "" ? "" : `${routine.course} / `}${routine.name}: ` +
+      `${course === undefined ? "" : `${course.name} / `}${routine.name}: ` +
         `${routine.items.length} items, ${minutes} min, ${routine.goals.length} goals, ` +
         `${routine.references.length} references`,
     );
     for (const item of routine.items) {
       const what =
-        item.kind === "piece" ? item.piece : item.kind === "changes" ? item.chords.join(" - ") : item.title;
+        item.kind === "piece"
+          ? item.piece
+          : item.kind === "changes"
+            ? item.chords.join(" - ")
+            : item.kind === "strum"
+              ? `${item.pattern} in ${item.beats} at ${item.bpm}`
+              : item.title;
       console.log(`  ${item.minutes} min  ${item.kind}  ${what}`);
     }
     for (const goal of routine.goals) {
@@ -57,10 +64,18 @@ test.skipIf(path === undefined)("the file is read as it stands", () => {
           ? `  goal  ${goal.chords.join(" - ")} at ${goal.perMinute} a minute`
           : goal.kind === "speed"
             ? `  goal  ${goal.piece || goal.pieceName} at ${goal.speed}%`
-            : `  goal  ${goal.label}`,
+            : goal.kind === "strum"
+              ? `  goal  ${goal.pattern} at ${goal.bpm} BPM`
+              : `  goal  ${goal.label}`,
       );
     }
   }
-  const written = stated(JSON.parse(text)) as { course?: string; routines: unknown[] };
+  const file = JSON.parse(text) as { course?: string; routines: { course?: string }[] };
+  const written = stated(file) as { routines: unknown[] };
   expect(read.routines).toMatchObject(written.routines);
+  // Every routine is a part of the course it names, or the file names for it.
+  read.routines.forEach((routine, at) => {
+    const title = (file.routines[at].course ?? file.course ?? "").trim();
+    expect(read.courses.find((one) => one.routines.includes(routine.id))?.name ?? "", routine.name).toBe(title);
+  });
 });

@@ -14,8 +14,14 @@ judges whether the notes of a score were played.
     rings, then strum it.
 *   **Chord progression**: chords written bar by bar, such as a twelve-bar
     blues, to play in turn while the score waits or in time.
+*   **Strumming**: a pattern of strums down and up, played along with the
+    metronome and judged by its rhythm.
+*   **Tuning**: the six strings tuned one by one, each ticked off once it is
+    in tune.
 *   **Today**: a short plan for the day made from what was practised before,
     the minutes practised this week, and the bars that go wrong most often.
+*   **Courses**: routines that follow each other, the way the modules of a
+    course of lessons do, with how far you are in each.
 *   **Routines**: a plan of your own instead, put together from scores, chord
     changes and timed practice, each item with a note and links to the lesson
     it belongs to.
@@ -253,6 +259,50 @@ As a piece, a progression has an id by which a routine asks for it,
 `chord-progression:G7*4,C7*2,G7*2,D7,C7,G7,D7`. It can have 64 bars, and
 the id 200 characters.
 
+## Strumming
+
+Under *Strumming* in the library, set a pattern, a tempo and a number of
+bars, and press *Start*. After a bar of count-in, strum the pattern along
+with the clicks. Each place of the bar shows what the hand does there: a
+strum down, a strum up, a strum on muted strings, or nothing while the hand
+passes over the strings. Pressing a place changes it. A bar has as many
+beats as are set, each with one to four places, so that four beats of two
+places are eighth notes.
+
+Only the time of each strum is judged. A strum counts for the stroke whose
+time it falls near, within 0.12 s or half the way to the next stroke; of two
+strums near one stroke the nearer is the stroke. A stroke without a strum is
+missed, and a strum where the pattern has none is one too many. Which way
+the hand went is not heard, nor which chord is held: any chord will do, or
+muted strings. A run went well when nine strokes in ten came on time and no
+more than one strum in ten was one too many.
+
+While a run goes, each place shows how it went the last time round, until
+it comes up again in the next bar. Once the run is over the pattern can be
+changed at once; the result below stays that of the run.
+
+A strum is heard as an attack is, by the spectrum rising, only that less of
+a rise is asked for: a chord strummed again over itself brings less that is
+new than a single note does. A soft strum that crosses the strings slowly
+is heard by the rise of a few hundredths of a second taken together. What
+is much quieter than the strums before it, a hand that lands on the strings
+or slides along them, is none. As long as a strum keeps rising it is one
+strum, so two cannot follow each other within a tenth of a second. Its time
+is where it rose most in its first 45 ms: a slow strum touches a first
+string faintly before the hand comes down on the rest.
+
+Written down, a pattern is one character to a place: `D` down, `U` up, `X`
+on muted strings, `-` none. `D-DU-UDU` in four beats is eight eighth notes;
+`D--DUD` in six beats is a bar of six eight, counted in eighths.
+
+## Tuning
+
+*Tuning* in the library follows the guitar being tuned. Pluck one string at
+a time and let it ring: the string that sounds shows how far it is from its
+pitch, and is ticked off once it stays within 5 cents of it for 0.6 s. The
+strings can be tuned in any order, and a string that was in tune stays
+ticked off. A routine can set another distance than 5 cents.
+
 ## Routines
 
 A routine is a list of things to practise, in order, that takes the place of
@@ -260,7 +310,7 @@ the plan the app makes. It is meant for following a course or a teacher: the
 routine says what to practise this week, and points to the lessons without
 holding any of them.
 
-*New routine* on the Today screen opens an empty one. An item is one of three
+*New routine* on the Today screen opens an empty one. An item is one of five
 kinds:
 
 *   **Score or exercise**: a piece of the library in wait mode or in tempo
@@ -268,6 +318,9 @@ kinds:
     and so is a chord progression.
 *   **Chord changes**: two chords, the time to count for, and loose or strict
     judging.
+*   **Strumming**: a pattern, the beats of its bar, a tempo and the bars of
+    a run.
+*   **Tuning**: the six strings, each to within so many cents.
 *   **Timed practice**: anything the app cannot judge, such as strumming along
     with a song or an exercise for the fretting hand. A timer runs for the
     minutes the item is given, with a metronome if wanted, which marks the
@@ -296,26 +349,51 @@ another score is chosen for it.
 *Planned from* on the Today screen switches between the routines and the plan
 the app makes. An item is ticked off once it was practised that day.
 
-### Courses and goals
+### Goals
 
-A routine can name the course it is a part of. Routines of one course follow
-each other in the order they were made, the way the weeks or modules of a
-course do, and are listed together under *Planned from*.
-
-A routine can also have goals, which are shown under its plan with how far
-the player is:
+A routine can have goals, which are shown under its plan with how far the
+player is:
 
 *   **Changes a minute** between two chords. It is reached once a run that
     was counted to the end came to as many, whenever that was.
 *   **A speed to reach** with a piece in tempo mode, in percent of the tempo
     it is written in. It is reached by a pass at that speed or above in which
     nine notes in ten were hit.
+*   **A strumming tempo**: a pattern at so many beats a minute. It is reached
+    by a run at that tempo or faster that went well.
 *   **Something to tick off**, for what only the player can tell: knowing a
     chord by heart, having played a song to someone.
 
-Below the goals is the way on to the next routine of the course. It is open
-whether the goals are reached or not: they are there to show progress, not
-to hold anyone back.
+For a routine that is a part of a course, the way on to the next part is
+below the goals. It is open whether the goals are reached or not: they are
+there to show progress, not to hold anyone back.
+
+### Courses
+
+A course is a row of routines that follow each other, the way the weeks or
+modules of a course of lessons do. It is a thing of its own: a routine
+knows nothing of the course it is a part of, and is a part of one at most.
+The *Courses* screen lists the courses, each with how many of its parts have
+their goals reached and where the player is, and opens one:
+
+*   Its parts stand in the order they are taken up, and can be moved up and
+    down. Each shows its goals and whether the day is planned from it.
+*   *Practise* plans the day from a part. *Edit* opens the routine, where its
+    items and goals are.
+*   *Take out* makes a part a routine on its own again, and a routine that
+    is on its own can be taken in. *New part* adds an empty one.
+*   *Export as a file* saves the course with all its parts.
+*   *Delete the course* deletes it together with its parts. What was
+    practised stays in the record.
+
+*Import a course* reads a file. When a course of the same name is there
+already, the app asks whether to bring it up to date or to keep both. Brought
+up to date, the parts of the file take the place of the old ones, and what
+the player made of the course is kept as far as it can be told: a goal that
+was ticked off stays ticked off where the part at the same place has a goal
+of the same words, and a day that was planned from one of its parts is
+planned from the part at the same place. The records of practice are not
+touched; only timed items, which are known by their item, begin anew.
 
 ### Routines as files
 
@@ -324,13 +402,13 @@ to hold anyone back.
 gets from the desktop app to a browser, to another device or to another
 player.
 
-*Export the course* saves every routine of a course into one file.
+A course is exported on its own screen, into one file with all its parts.
 
-The file is plain data, marked `"format": "guitauri-routines/6"`:
+The file is plain data, marked `"format": "guitauri-routines/7"`:
 
 ```json
 {
-  "format": "guitauri-routines/6",
+  "format": "guitauri-routines/7",
   "course": "First steps",
   "routines": [
     {
@@ -341,10 +419,20 @@ The file is plain data, marked `"format": "guitauri-routines/6"`:
       "goals": [
         { "kind": "changes", "chords": ["A", "D"], "perMinute": 30 },
         { "kind": "speed", "piece": "c-major-scale", "speed": 120 },
+        { "kind": "strum", "pattern": "D-DU-UDU", "bpm": 100 },
         { "kind": "check", "label": "A and D by heart" }
       ],
       "items": [
+        { "kind": "tuning", "minutes": 2 },
         { "kind": "piece", "piece": "chord-check:A", "minutes": 2 },
+        {
+          "kind": "strum",
+          "pattern": "D-DU-UDU",
+          "beats": 4,
+          "bpm": 80,
+          "bars": 8,
+          "minutes": 3
+        },
         {
           "kind": "changes",
           "chords": ["A", "D"],
@@ -388,7 +476,7 @@ The fields, all optional but those marked:
 
 | Where | Field | What it holds |
 | --- | --- | --- |
-| File | `format` | Required: `guitauri-routines/6`. |
+| File | `format` | Required: `guitauri-routines/7`. |
 | | `course` | The course of every routine that names none. |
 | | `routines` | Required: 1 to 50 routines. |
 | Routine | `name`, `course` | Up to 120 characters each. |
@@ -398,12 +486,13 @@ The fields, all optional but those marked:
 | Reference | `label` | Up to 120 characters. |
 | | `url` | An address beginning with `http://` or `https://`. |
 | | `at` | A place in it, up to 40 characters. Only shown. |
-| Goal | `kind` | Required: `changes`, `speed` or `check`. |
+| Goal | `kind` | Required: `changes`, `speed`, `strum` or `check`. |
 | | `chords`, `perMinute` | For `changes`: two chords, and 1 to 200. |
 | | `piece`, `pieceName` | For `speed`: as for an item, one required. |
 | | `speed` | For `speed`: 20 to 200, in percent. |
+| | `pattern`, `beats`, `bpm` | For `strum`: as for an item. |
 | | `label` | For `check`, required: what to tick off. |
-| Item | `kind` | Required: `piece`, `changes` or `timed`. |
+| Item | `kind` | Required: one of the kinds below. |
 | | `title`, `note` | Up to 120 and 2000 characters. |
 | | `minutes` | 1 to 120. |
 | | `references` | Up to 8. |
@@ -414,6 +503,13 @@ The fields, all optional but those marked:
 | | `choose` | For `changes` and chord checks: the player chooses. |
 | | `bpm` | For `timed`: a metronome at 30 to 300, or none. |
 | | `beats` | For `timed`: beats to a bar of it, 1 to 12; 4 if not given. |
+| | `pattern` | For `strum`, required: a character to a place. |
+| | `beats`, `bpm`, `bars` | For `strum`: 1 to 12, 40 to 200, 1 to 64. |
+| | `cents` | For `tuning`: 2 to 25; 5 if not given. |
+
+The kinds of items are `piece`, `changes`, `strum`, `tuning` and `timed`. A
+pattern has to share its places evenly among its beats, four to a beat at
+most, and to hold a strum.
 
 A reference needs a label or an address. The chords are those of
 `src/chords.ts`, named as here:
@@ -459,11 +555,12 @@ A file may come from anyone, so reading one is strict:
     goals, the second fewer chords, the third neither checks of chords nor
     goals for a speed, the fourth neither checks in other fingerings nor
     chords left to the player, the fifth neither a metre for a metronome
-    nor progressions of chords.
+    nor progressions of chords, the sixth neither strumming nor tuning.
 *   Nothing in a file comes ticked off: a file is a plan to follow, and what
     someone made of it stays with them.
 *   Everything read gets new ids, so an imported routine never replaces one
-    that is there, and reading the same file twice gives two routines.
+    that is there, and reading the same file twice gives two routines. Only
+    a course is replaced, by one of its name, when the player says so.
 
 A file carries no scores. An item for an imported score is written with the
 score's file name (`pieceName`); where the file is read, the item stays
@@ -566,6 +663,8 @@ at least 6 dB below the level gate, or room noise is taken for sound.
         listens from shortly before its time until the note is decided.
     *   `changes.ts`: tells two chords apart and counts the changes between
         them.
+    *   `strum.ts`: hears strums, and lays them against the strokes of a
+        pattern.
 *   `src/chords.ts`: the chords that changes can be counted between, each
     with the ways to finger it that sound different notes.
 *   `src/score.ts`: turns an alphaTab score into the steps to play, in order,
@@ -592,7 +691,7 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     *   `routine.ts`: routines, and the check that everything read back
         into one goes through: text of bounded length, numbers in range,
         links to the web only.
-    *   `pack.ts`: routines as files.
+    *   `pack.ts`: routines and courses as files.
     *   `today.ts`: the plan for the day, made from the history or taken from
         a routine.
     *   `library.ts`: the pieces, and imported scores in IndexedDB.
@@ -616,6 +715,8 @@ at least 6 dB below the level gate, or room noise is taken for sound.
         loosely and strictly.
     *   `chord-check.test.ts`: the check of every chord, string by string.
     *   `progression.test.ts`: chords written bar by bar, and played in turn.
+    *   `strum.test.ts`: strumming patterns, heard and judged, on
+        synthesized strums and on recorded ones.
     *   `app.test.ts`: settings, history, routines, the plan for the day,
         and that the catalogues fill in the same things.
     *   `electric.test.ts`: an electric guitar plugged straight in, likewise
@@ -683,6 +784,23 @@ at least 6 dB below the level gate, or room noise is taken for sound.
 *   Counting strictly needs the attack of every strum. On synthesized strums
     it follows a change every second; at one every 0.8 s it begins to lose
     strums over the chord before.
+*   Hearing strums was set by three recordings of a real guitar, strummed
+    down once a beat at 80, in one of them every third strum on muted
+    strings: every strum in them is heard but one too soft to tell, and
+    nothing else is. Strums up and eighth notes have only been strummed by
+    the synthesizer of the tests, with a pick made as loud as the real one
+    was. There every strum is heard up to 90 beats a minute in eighth
+    notes; at 120, over the strings of the strum before, up to one in five
+    goes unheard. The exported sample of a run holds when every stroke was
+    due and when every strum was heard, to find out more by.
+*   A run cannot tell a player who is late from a sound that comes late:
+    what is strummed on the click is taken to be heard as much later as the
+    latency says that is set or guessed. With headphones the clicks are not
+    in the recording, so it cannot be measured there either.
+*   The direction of a strum is not heard, so a pattern played with the
+    hand going the wrong way passes if its rhythm is right.
+*   Tuning as an item has only been tried with synthesized plucks, like the
+    tuner it reads.
 *   Timed practice is not listened to: the app takes the player's word for
     the time.
 *   A routine file carries no scores; they have to be imported on their own.

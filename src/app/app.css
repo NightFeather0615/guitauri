@@ -1191,3 +1191,141 @@ td:last-child {
 .progression p {
   margin: 0;
 }
+
+/* A strumming pattern: a tile to a place, the beats set apart. */
+.strokes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stroke {
+  flex: 0 0 56px;
+  min-height: 76px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 2px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.stroke.beat {
+  margin-left: 8px;
+  border-color: var(--line);
+}
+
+.stroke:first-child {
+  margin-left: 0;
+}
+
+.stroke .sign {
+  font-family: var(--numeral);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.stroke.hit {
+  background: var(--hit-wash);
+  border-color: var(--hit-fill);
+}
+
+.stroke.miss {
+  background: var(--miss-wash);
+  border-color: var(--miss);
+}
+
+.stroke.due {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px var(--focus-wash);
+}
+
+/* Tuning: a line to a string, with how far it is from its pitch. */
+.tuning-strings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tuning-string {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  padding: 10px 14px;
+  border: 2px solid var(--hairline);
+  border-radius: 12px;
+}
+
+.tuning-string > .row {
+  flex: 1 1 220px;
+}
+
+.tuning-string.heard {
+  border-color: var(--focus);
+}
+
+.tuning-string.done {
+  background: var(--hit-wash);
+  border-color: var(--hit-fill);
+}
+
+.gauge {
+  position: relative;
+  flex: 2 1 240px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--wash);
+}
+
+.gauge .zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--hit-wash);
+  border-left: 1px solid var(--hit-fill);
+  border-right: 1px solid var(--hit-fill);
+}
+
+.gauge .hand {
+  position: absolute;
+  top: -3px;
+  width: 6px;
+  height: 20px;
+  margin-left: -3px;
+  border-radius: 3px;
+  background: var(--ink);
+}
+
+.gauge .hand.near {
+  background: var(--hit);
+}
+
+/* Courses. */
+.course-card {
+  align-items: center;
+}
+
+.course-name {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.again {
+  flex-basis: 100%;
+  border-color: var(--focus);
+}
+
+.again p {
+  margin: 0;
+}
+
+.notice {
+  flex-basis: 100%;
+}

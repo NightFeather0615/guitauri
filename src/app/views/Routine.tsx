@@ -1,5 +1,6 @@
 import { useSignal } from "@preact/signals";
 import { CHORD_GROUPS, CHORDS } from "../../chords";
+import { patternText, readPattern } from "../../dsp/strum";
 import { progressionId, readBars, readChordCheck, readProgression } from "../../exercises";
 import { download } from "../download";
 import { history } from "../engine";
@@ -8,6 +9,7 @@ import { CHORD_PIECES, EXERCISE_PIECES, nameOf } from "../library";
 import { packFileName, writePack } from "../pack";
 import {
   completeUrl,
+  courseOf,
   type Goal,
   MAX_BEATS,
   MAX_GOALS,
@@ -23,6 +25,10 @@ import {
   type Routine as RoutineData,
   type RoutineItem,
   type SpeedGoal,
+  STRUM_BARS,
+  STRUM_BPM,
+  type StrumGoal,
+  TUNING_CENTS,
 } from "../routine";
 import { changeRoutine, files, hrefTo, planFrom, removeRoutine, route, routines } from "../store";
 import { itemsFromPlan, planFromRoutine, planToday } from "../today";
@@ -378,6 +384,47 @@ function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: Rout
         </label>
       )}
 
+      {item.kind === "strum" && (
+        <div class="row" style={{ alignItems: "flex-end" }}>
+          <PatternFields
+            id={id}
+            pattern={item.pattern}
+            beats={item.beats}
+            bpm={item.bpm}
+            onChange={(next) => onChange({ ...item, ...next })}
+          />
+          <label class="field vertical" style={{ flexBasis: "90px" }}>
+            {t("strum.bars")}
+            <input
+              id={`${id}-bars`}
+              type="number"
+              min={STRUM_BARS.least}
+              max={STRUM_BARS.most}
+              value={item.bars}
+              onChange={(event) =>
+                onChange({ ...item, bars: clamp(event.currentTarget.value, STRUM_BARS.least, STRUM_BARS.most, item.bars) })
+              }
+            />
+          </label>
+        </div>
+      )}
+
+      {item.kind === "tuning" && (
+        <label class="field">
+          {t("tuning.within")}
+          <input
+            id={`${id}-cents`}
+            type="number"
+            min={TUNING_CENTS.least}
+            max={TUNING_CENTS.most}
+            value={item.cents}
+            onChange={(event) =>
+              onChange({ ...item, cents: clamp(event.currentTarget.value, TUNING_CENTS.least, TUNING_CENTS.most, item.cents) })
+            }
+          />
+        </label>
+      )}
+
       {item.kind === "timed" && (
         <div class="row">
           <button
@@ -438,6 +485,82 @@ function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: Rout
         onChange={(references) => onChange({ ...item, references })}
       />
     </div>
+  );
+}
+
+/**
+ * What a strumming pattern is set by, for an item or a goal: the strokes as
+ * they are written, the beats of the bar, and the tempo. A pattern that
+ * does not read is not taken, and the field says so.
+ */
+function PatternFields({
+  id,
+  pattern,
+  beats,
+  bpm,
+  onChange,
+}: {
+  id: string;
+  pattern: string;
+  beats: number;
+  bpm: number;
+  onChange: (next: { pattern: string; beats: number; bpm: number }) => void;
+}) {
+  const wrong = useSignal(false);
+  /** Takes the strokes and beats if they make a pattern together. */
+  const take = (written: string, inBeats: number) => {
+    const read = readPattern(written, inBeats);
+    wrong.value = read === undefined;
+    if (read !== undefined) {
+      onChange({ pattern: patternText(read), beats: read.beats, bpm });
+    }
+  };
+  return (
+    <>
+      <label class="field vertical grow" style={{ flexBasis: "200px" }}>
+        {t("strum.pattern")}
+        <input
+          id={`${id}-pattern`}
+          class="num"
+          type="text"
+          spellcheck={false}
+          autocomplete="off"
+          maxLength={48}
+          value={pattern}
+          aria-invalid={wrong.value}
+          aria-describedby={`${id}-pattern-note`}
+          onChange={(event) => take(event.currentTarget.value.trim(), beats)}
+        />
+        <span id={`${id}-pattern-note`} class={`small ${wrong.value ? "bad" : "muted"}`} role={wrong.value ? "alert" : undefined}>
+          {t(wrong.value ? "strum.wrong" : "strum.written")}
+        </span>
+      </label>
+      <label class="field vertical" style={{ flexBasis: "90px" }}>
+        {t("setup.beatsPerBar")}
+        <input
+          id={`${id}-beats`}
+          type="number"
+          min="1"
+          max={MAX_BEATS}
+          value={beats}
+          onChange={(event) => take(pattern, clamp(event.currentTarget.value, 1, MAX_BEATS, beats))}
+        />
+      </label>
+      <label class="field vertical" style={{ flexBasis: "90px" }}>
+        {t("setup.bpm")}
+        <input
+          id={`${id}-bpm`}
+          type="number"
+          min={STRUM_BPM.least}
+          max={STRUM_BPM.most}
+          step="5"
+          value={bpm}
+          onChange={(event) =>
+            onChange({ pattern, beats, bpm: clamp(event.currentTarget.value, STRUM_BPM.least, STRUM_BPM.most, bpm) })
+          }
+        />
+      </label>
+    </>
   );
 }
 
@@ -527,6 +650,14 @@ function GoalsField({ goals, onChange }: { goals: Goal[]; onChange: (next: Goal[
                 </>
               ) : goal.kind === "speed" ? (
                 <SpeedGoalFields goal={goal} index={i} onChange={put} />
+              ) : goal.kind === "strum" ? (
+                <PatternFields
+                  id={`goal-${i}`}
+                  pattern={goal.pattern}
+                  beats={goal.beats}
+                  bpm={goal.bpm}
+                  onChange={(next) => put({ ...(goal satisfies StrumGoal), ...next })}
+                />
               ) : (
                 <label class="field vertical grow">
                   {t("routine.goalLabel")}
@@ -568,6 +699,9 @@ function GoalsField({ goals, onChange }: { goals: Goal[]; onChange: (next: Goal[
         >
           {t("routine.addGoalSpeed")}
         </button>
+        <button type="button" id="add-goal-strum" class="button" disabled={full} onClick={() => onChange([...goals, newGoal("strum")])}>
+          {t("routine.addGoalStrum")}
+        </button>
         <button
           type="button"
           id="add-goal-check"
@@ -602,7 +736,7 @@ function Editor({ routine }: { routine: RoutineData }) {
   const setItems = (next: RoutineItem[]) => changeRoutine(routine.id, { items: next });
   const save = (which: RoutineData[], called: string) =>
     download(new Blob([writePack(which)], { type: "application/json" }), packFileName(called));
-  const courses = [...new Set(routines.value.routines.map((one) => one.course).filter((course) => course !== ""))];
+  const course = courseOf(routines.value, routine.id);
   const add = (kind: RoutineItem["kind"], piece = EXERCISE_PIECES[0].id) => {
     const item = newItem(kind, piece);
     setItems([...items, item]);
@@ -621,9 +755,15 @@ function Editor({ routine }: { routine: RoutineData }) {
       <header class="row">
         <div class="grow">
           <div class="small muted">
-            <a class="muted" href={hrefTo("today")}>
-              {t("nav.today")}
-            </a>{" "}
+            {course === null ? (
+              <a class="muted" href={hrefTo("today")}>
+                {t("nav.today")}
+              </a>
+            ) : (
+              <a class="muted" id="routine-course" href={hrefTo("course", course.id)}>
+                {course.name === "" ? t("course.unnamed") : course.name}
+              </a>
+            )}{" "}
             / {t("routine.title")}
           </div>
           <h1>{routine.name === "" ? t("routine.unnamed") : routine.name}</h1>
@@ -631,21 +771,6 @@ function Editor({ routine }: { routine: RoutineData }) {
         <button type="button" id="routine-export" class="button" onClick={() => save([routine], routine.name)}>
           {t("routine.export")}
         </button>
-        {routine.course !== "" && (
-          <button
-            type="button"
-            id="course-export"
-            class="button"
-            onClick={() =>
-              save(
-                routines.value.routines.filter((one) => one.course === routine.course),
-                routine.course,
-              )
-            }
-          >
-            {t("routine.exportCourse")}
-          </button>
-        )}
         <a class="button primary" id="routine-done" href={hrefTo("today")}>
           {t("routine.done")}
         </a>
@@ -662,23 +787,6 @@ function Editor({ routine }: { routine: RoutineData }) {
             placeholder={t("routine.unnamed")}
             onChange={(event) => changeRoutine(routine.id, { name: event.currentTarget.value.trim() })}
           />
-        </label>
-        <label class="field vertical">
-          {t("routine.course")}
-          <input
-            id="routine-course"
-            type="text"
-            maxLength={120}
-            list="courses"
-            value={routine.course}
-            onChange={(event) => changeRoutine(routine.id, { course: event.currentTarget.value.trim() })}
-          />
-          <datalist id="courses">
-            {courses.map((course) => (
-              <option key={course} value={course} />
-            ))}
-          </datalist>
-          <span class="small">{t("routine.courseNote")}</span>
         </label>
         <div class="row">
           <button
@@ -824,6 +932,12 @@ function Editor({ routine }: { routine: RoutineData }) {
             onClick={() => firstProgression !== undefined && add("piece", progressionId(firstProgression))}
           >
             {t("progression.title")}
+          </button>
+          <button type="button" id="add-strum" class="button" disabled={full} onClick={() => add("strum")}>
+            {t("strum.title")}
+          </button>
+          <button type="button" id="add-tuning" class="button" disabled={full} onClick={() => add("tuning")}>
+            {t("tuning.title")}
           </button>
           <button type="button" id="add-timed" class="button" disabled={full} onClick={() => add("timed")}>
             {t("routine.addTimed")}

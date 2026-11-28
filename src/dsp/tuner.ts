@@ -101,3 +101,46 @@ export class Tuner {
     return { string, cents: (midi - this.tuning[string]) * 100 };
   }
 }
+
+/**
+ * Follows a guitar being tuned, string by string, until every string is in
+ * tune: within `cents` of its pitch for {@link TUNED_FOR} seconds on end.
+ * A string that was in tune stays ticked off, whatever is heard of it later.
+ */
+export class TuningCheck {
+  /** For each string, whether it was heard in tune. */
+  readonly tuned: boolean[];
+
+  /** The string that is being held in tune, and since when. */
+  private holding: { string: number; since: number } | null = null;
+
+  constructor(
+    readonly cents: number,
+    strings = STANDARD_TUNING.length,
+  ) {
+    this.tuned = Array.from({ length: strings }, () => false);
+  }
+
+  /** Takes what the tuner reads at `time`. Returns the string that has just been found in tune, or null. */
+  push(time: number, reading: TunerReading | null): number | null {
+    if (reading === null || Math.abs(reading.cents) > this.cents) {
+      this.holding = null;
+      return null;
+    }
+    if (this.holding?.string !== reading.string) {
+      this.holding = { string: reading.string, since: time };
+    }
+    if (time - this.holding.since >= TUNED_FOR && !this.tuned[reading.string]) {
+      this.tuned[reading.string] = true;
+      return reading.string;
+    }
+    return null;
+  }
+
+  get done(): boolean {
+    return this.tuned.every((one) => one);
+  }
+}
+
+/** Time in seconds a string has to stay within reach of its pitch to count as in tune. */
+export const TUNED_FOR = 0.6;

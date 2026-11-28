@@ -38,7 +38,10 @@ export function itemName(item: RoutineItem): string {
   if (item.kind === "changes") {
     return item.choose ? t("plan.anyChanges") : item.chords.join(" ↔ ");
   }
-  return t("routine.untitled");
+  if (item.kind === "strum") {
+    return t("strum.named", { pattern: item.pattern });
+  }
+  return item.kind === "tuning" ? t("tuning.title") : t("routine.untitled");
 }
 
 /** A length of time as minutes and seconds. */

@@ -5,6 +5,7 @@ import {
   bestChanges,
   bestSpeed,
   changesPairs,
+  strumPatterns,
   dayOf,
   lastRecord,
   type PracticeRecord,
@@ -21,7 +22,7 @@ import {
   readProgression,
 } from "../../exercises";
 import { addFile, EXERCISE_PIECES, nameOf, type Piece, removeFile } from "../library";
-import { files, hrefTo, practise, practiseChanges, refreshFiles } from "../store";
+import { files, hrefTo, practise, practiseChanges, practiseStrum, practiseTuning, refreshFiles } from "../store";
 import { BarsField } from "./Progression";
 
 /** When something was last practised, in words. */
@@ -121,6 +122,7 @@ function Drills() {
     return check === undefined ? [] : [{ id, check }];
   });
   const chord = useSignal(checked[0]?.check.chord.name ?? CHORDS[0].name);
+  const strummed = strumPatterns(records);
   // The progressions played so far, the latest first.
   const played = [
     ...new Set(
@@ -218,6 +220,40 @@ function Drills() {
           class="button primary"
           onClick={() => practise(chordCheckId(chord.value), { mode: "wait" })}
         >
+          {t("changes.open")}
+        </button>
+      </div>
+      <div class="card row" style={{ alignItems: "flex-start" }}>
+        <div class="grow stack" style={{ gap: "8px" }}>
+          <div style={{ fontSize: "16px", fontWeight: 700 }}>{t("strum.title")}</div>
+          <div class="small muted">{t("strum.intro")}</div>
+          {strummed.length > 0 && (
+            <ul class="plain row" style={{ gap: "8px" }} aria-label={t("strum.strummed", { count: strummed.length })}>
+              {strummed.slice(0, 6).map((run) => (
+                <li key={run.source}>
+                  <button
+                    type="button"
+                    class="chip"
+                    onClick={() => practiseStrum({ pattern: run.pattern, beats: run.beats, bpm: run.bpm })}
+                  >
+                    <b class="num">{run.pattern}</b>
+                    <span class="num muted">{t("strum.atTempo", { bpm: run.bpm })}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <a id="open-strum" class="button primary" href={hrefTo("strum")}>
+          {t("changes.open")}
+        </a>
+      </div>
+      <div class="card row" style={{ alignItems: "flex-start" }}>
+        <div class="grow stack" style={{ gap: "8px" }}>
+          <div style={{ fontSize: "16px", fontWeight: 700 }}>{t("tuning.title")}</div>
+          <div class="small muted">{t("tuning.intro")}</div>
+        </div>
+        <button type="button" id="open-tuning" class="button primary" onClick={() => practiseTuning()}>
           {t("changes.open")}
         </button>
       </div>

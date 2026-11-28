@@ -1,23 +1,65 @@
 /** What the screens share among themselves: where the app is, and what to practise how. */
 import { batch, signal } from "@preact/signals";
 import { findChord } from "../chords";
-import { bars, endChanges, endPractice, endTimed, history, openPiece, piece } from "./engine";
-import { changesPairs } from "./history";
+import {
+  bars,
+  endChanges,
+  endPractice,
+  endStrum,
+  endTimed,
+  endTuning,
+  history,
+  openPiece,
+  piece,
+} from "./engine";
+import { changesPairs, strumPatterns } from "./history";
 import { BUILT_IN, builtIn, listFiles, type Piece } from "./library";
 import {
+  type Brought,
+  type Course,
   loadRoutines,
+  MAX_COURSES,
   MAX_ROUTINES,
   newId,
   relinkScores,
   type Routine,
+  STRUM_BARS,
+  STRUM_BPM,
+  TUNING_CENTS,
   type RoutineItem,
   type Routines,
   saveRoutines,
+  tidyCourses,
+  withBrought,
+  withoutCourse,
 } from "./routine";
 
-export type View = "today" | "library" | "practice" | "changes" | "routine" | "timer" | "setup";
+export type View =
+  | "today"
+  | "courses"
+  | "course"
+  | "library"
+  | "practice"
+  | "changes"
+  | "strum"
+  | "tuning"
+  | "routine"
+  | "timer"
+  | "setup";
 
-const VIEWS: readonly View[] = ["today", "library", "practice", "changes", "routine", "timer", "setup"];
+const VIEWS: readonly View[] = [
+  "today",
+  "courses",
+  "course",
+  "library",
+  "practice",
+  "changes",
+  "strum",
+  "tuning",
+  "routine",
+  "timer",
+  "setup",
+];
 
 interface Route {
   view: View;
@@ -130,6 +172,45 @@ export function practiseChanges(setup: Partial<ChangesChoice> = {}): void {
   location.hash = hrefTo("changes", changesChoice.value.chords.join("+"));
 }
 
+/** How the player has set the strumming of a pattern up. */
+export interface StrumChoice {
+  pattern: string;
+  beats: number;
+  bpm: number;
+  bars: number;
+}
+
+/** Begins with what was strummed last, or with a pattern most songs take. */
+function firstStrumChoice(): StrumChoice {
+  const last = strumPatterns(history.value)[0];
+  return last === undefined
+    ? { pattern: "D-DU-UDU", beats: 4, bpm: STRUM_BPM.first, bars: STRUM_BARS.first }
+    : { pattern: last.pattern, beats: last.beats, bpm: last.bpm, bars: STRUM_BARS.first };
+}
+
+export const strumChoice = signal<StrumChoice>(firstStrumChoice());
+
+export function chooseStrum(patch: Partial<StrumChoice>): void {
+  strumChoice.value = { ...strumChoice.value, ...patch };
+}
+
+/** Opens the strumming of a pattern, set up as given. */
+export function practiseStrum(setup: Partial<StrumChoice> = {}): void {
+  endStrum();
+  chooseStrum(setup);
+  location.hash = hrefTo("strum");
+}
+
+/** How close a string has to be tuned on the tuning screen, in cents. */
+export const tuningCents = signal(TUNING_CENTS.first);
+
+/** Opens the tuning of the guitar. */
+export function practiseTuning(cents: number = TUNING_CENTS.first): void {
+  endTuning();
+  tuningCents.value = cents;
+  location.hash = hrefTo("tuning");
+}
+
 /** The routines the player has put together. */
 export const routines = signal<Routines>(loadRoutines());
 
@@ -138,7 +219,7 @@ export const routines = signal<Routines>(loadRoutines());
  * score once it is in the library.
  */
 function keep(next: Routines): void {
-  const linked = relinkScores(next, files.value);
+  const linked = relinkScores(tidyCourses(next), files.value);
   if (linked !== routines.value) {
     routines.value = linked;
     saveRoutines(linked);
@@ -161,22 +242,71 @@ export function addRoutine(name: string, items: RoutineItem[] = []): Routine | n
   if (routines.value.routines.length >= MAX_ROUTINES) {
     return null;
   }
-  const routine: Routine = { id: newId(), name, course: "", references: [], goals: [], items };
-  keep({ routines: [...routines.value.routines, routine], active: routine.id });
+  const routine: Routine = { id: newId(), name, references: [], goals: [], items };
+  keep({ ...routines.value, routines: [...routines.value.routines, routine], active: routine.id });
   return routine;
 }
 
 /**
- * Takes in routines read from a file and plans the day from the first.
- * Returns false, and takes none, when there is no room for all of them.
+ * Takes in what was read from a file. With `update`, a course that is there
+ * under the same name is replaced; otherwise everything is added and the
+ * day is planned from the first routine of it. Returns false, and takes
+ * nothing, when there is no room.
  */
-export function importRoutines(read: readonly Routine[]): boolean {
-  const all = routines.value.routines;
-  if (read.length === 0 || all.length + read.length > MAX_ROUTINES) {
+export function importRoutines(read: Brought, update = false): boolean {
+  const next = read.routines.length === 0 ? null : withBrought(routines.value, read, update);
+  if (next === null) {
     return false;
   }
-  keep({ routines: [...all, ...read], active: read[0].id });
+  keep(next);
   return true;
+}
+
+/** Adds an empty course. Returns null when there are too many. */
+export function addCourse(name: string): Course | null {
+  if (routines.value.courses.length >= MAX_COURSES) {
+    return null;
+  }
+  const course: Course = { id: newId(), name, routines: [] };
+  keep({ ...routines.value, courses: [...routines.value.courses, course] });
+  return course;
+}
+
+export function changeCourse(id: string, patch: Partial<Omit<Course, "id">>): void {
+  keep({
+    ...routines.value,
+    courses: routines.value.courses.map((course) => (course.id === id ? { ...course, ...patch } : course)),
+  });
+}
+
+/** Removes a course and the routines that are its parts. */
+export function removeCourse(id: string): void {
+  keep(withoutCourse(routines.value, id));
+}
+
+/** Makes a routine a part of a course, the last one, taking it out of any other. */
+export function addToCourse(id: string, routine: string): void {
+  keep({
+    ...routines.value,
+    courses: routines.value.courses.map((course) => ({
+      ...course,
+      routines:
+        course.id === id
+          ? [...course.routines.filter((one) => one !== routine), routine]
+          : course.routines.filter((one) => one !== routine),
+    })),
+  });
+}
+
+/** Takes a routine out of its course. It stays, on its own. */
+export function takeFromCourse(routine: string): void {
+  keep({
+    ...routines.value,
+    courses: routines.value.courses.map((course) => ({
+      ...course,
+      routines: course.routines.filter((one) => one !== routine),
+    })),
+  });
 }
 
 export function changeRoutine(id: string, patch: Partial<Omit<Routine, "id">>): void {
@@ -190,7 +320,11 @@ export function changeRoutine(id: string, patch: Partial<Omit<Routine, "id">>): 
 
 export function removeRoutine(id: string): void {
   const { routines: all, active } = routines.value;
-  keep({ routines: all.filter((routine) => routine.id !== id), active: active === id ? null : active });
+  keep({
+    ...routines.value,
+    routines: all.filter((routine) => routine.id !== id),
+    active: active === id ? null : active,
+  });
 }
 
 /** Brings what is open in line with the address. */
@@ -200,6 +334,12 @@ async function follow(): Promise<void> {
   route.value = next;
   if (left.view === "changes" && next.view !== "changes") {
     endChanges();
+  }
+  if (left.view === "strum" && next.view !== "strum") {
+    endStrum();
+  }
+  if (left.view === "tuning" && next.view !== "tuning") {
+    endTuning();
   }
   if (left.view === "timer" && (next.view !== "timer" || next.arg !== left.arg)) {
     endTimed();

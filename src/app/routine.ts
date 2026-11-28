@@ -9,6 +9,7 @@
  * range, and links that lead to the web and nowhere else.
  */
 import { findChord } from "../chords";
+import { patternText, readPattern } from "../dsp/strum";
 import { readChordCheck } from "../exercises";
 
 /**
@@ -92,7 +93,25 @@ export interface TimedItem extends ItemBase {
   beats: number;
 }
 
-export type RoutineItem = PieceItem | ChangesItem | TimedItem;
+/** A strumming pattern played along with the metronome, judged by its rhythm alone. */
+export interface StrumItem extends ItemBase {
+  kind: "strum";
+  /** The pattern as it is written, a character to a place, and the beats of its bar. */
+  pattern: string;
+  beats: number;
+  bpm: number;
+  /** Bars a run of it lasts. */
+  bars: number;
+}
+
+/** Tuning the guitar: done once every string was heard in tune. */
+export interface TuningItem extends ItemBase {
+  kind: "tuning";
+  /** How close to its pitch a string has to be, in cents. */
+  cents: number;
+}
+
+export type RoutineItem = PieceItem | ChangesItem | TimedItem | StrumItem | TuningItem;
 
 /** So many changes a minute between two chords. The records say whether it is reached. */
 export interface ChangesGoal {
@@ -126,38 +145,63 @@ export interface SpeedGoal {
 }
 
 /**
+ * A strumming pattern at a tempo. It is reached by a run at that tempo or
+ * faster that went well, as the records tell.
+ */
+export interface StrumGoal {
+  id: string;
+  kind: "strum";
+  pattern: string;
+  beats: number;
+  bpm: number;
+}
+
+/**
  * What a routine works towards before the next one is taken up. Goals show
  * how far the player is; they never keep anyone from going on.
  */
-export type Goal = ChangesGoal | SpeedGoal | CheckGoal;
+export type Goal = ChangesGoal | SpeedGoal | StrumGoal | CheckGoal;
 
 export interface Routine {
   id: string;
   name: string;
-  /**
-   * The title of the course the routine is a part of, or empty. Routines
-   * with the same title follow each other in the order they are kept.
-   */
-  course: string;
   /** What the routine as a whole goes with, such as the lessons of a week. */
   references: Reference[];
   goals: Goal[];
   items: RoutineItem[];
 }
 
-/** The routines of the player, and which of them the day is planned from. */
+/**
+ * A course: routines that follow each other, the way the weeks or modules
+ * of a course of lessons do. A routine knows nothing of it; the course names
+ * its parts, and a routine is a part of one course at most.
+ */
+export interface Course {
+  id: string;
+  name: string;
+  /** The ids of its routines, in the order they are taken up. */
+  routines: string[];
+}
+
+/** The routines of the player, their courses, and which routine the day is planned from. */
 export interface Routines {
   routines: Routine[];
+  courses: Course[];
   /** The id of a routine, or null for the plan the app makes itself. */
   active: string | null;
 }
 
-export const MAX_ROUTINES = 50;
+export const MAX_ROUTINES = 200;
+export const MAX_COURSES = 30;
 export const MAX_ITEMS = 40;
 export const MAX_GOALS = 40;
 export const MAX_PER_MINUTE = 200;
 /** Most beats to a bar of the metronome of a timed item. */
 export const MAX_BEATS = 12;
+/** The tempos a pattern can be strummed at, the bars of a run, and how close a string is tuned. */
+export const STRUM_BPM = { least: 40, most: 200, first: 80 };
+export const STRUM_BARS = { least: 1, most: 64, first: 8 };
+export const TUNING_CENTS = { least: 2, most: 25, first: 5 };
 /** References an item may have, and those of a routine, which names its lessons. */
 export const MAX_REFERENCES = 8;
 export const MAX_LESSONS = 24;
@@ -270,9 +314,26 @@ function readChords(value: unknown): [string, string] | null {
     : null;
 }
 
+/** A strumming pattern and the beats of its bar as written, or null when they are none. */
+function readStrokes(written: unknown, beats: unknown): { pattern: string; beats: number } | null {
+  const pattern = readPattern(text(written, 64), whole(beats, 1, MAX_BEATS, 4));
+  return pattern === undefined ? null : { pattern: patternText(pattern), beats: pattern.beats };
+}
+
 /** A goal as the app understands it, or null when it is of no known kind. */
 function readGoal(value: unknown, taken: Set<string>): Goal | null {
   const fields = record(value);
+  if (fields?.kind === "strum") {
+    const strokes = readStrokes(fields.pattern, fields.beats);
+    return strokes === null
+      ? null
+      : {
+          id: readId(fields.id, taken),
+          kind: "strum",
+          ...strokes,
+          bpm: whole(fields.bpm, STRUM_BPM.least, STRUM_BPM.most, STRUM_BPM.first),
+        };
+  }
   if (fields?.kind === "changes") {
     const chords = readChords(fields.chords);
     return chords === null
@@ -350,6 +411,25 @@ function readItem(value: unknown, taken: Set<string>): RoutineItem | null {
       choose: fields.choose === true,
     };
   }
+  if (fields.kind === "strum") {
+    const strokes = readStrokes(fields.pattern, fields.beats);
+    return strokes === null
+      ? null
+      : {
+          ...base(3),
+          kind: "strum",
+          ...strokes,
+          bpm: whole(fields.bpm, STRUM_BPM.least, STRUM_BPM.most, STRUM_BPM.first),
+          bars: whole(fields.bars, STRUM_BARS.least, STRUM_BARS.most, STRUM_BARS.first),
+        };
+  }
+  if (fields.kind === "tuning") {
+    return {
+      ...base(2),
+      kind: "tuning",
+      cents: whole(fields.cents, TUNING_CENTS.least, TUNING_CENTS.most, TUNING_CENTS.first),
+    };
+  }
   if (fields.kind === "timed") {
     return {
       ...base(5),
@@ -362,24 +442,32 @@ function readItem(value: unknown, taken: Set<string>): RoutineItem | null {
 }
 
 /**
- * Routines as the app understands them, from whatever was stored. What is
- * not understood is left out rather than guessed at. Ids are made to differ
- * across all routines, since an item is found by its id alone. A course
- * named for the whole is the course of every routine that names none.
+ * Routines and their courses as the app understands them, from whatever was
+ * stored. What is not understood is left out rather than guessed at. Ids
+ * are made to differ across all routines, since an item is found by its id
+ * alone.
+ *
+ * Courses come in two ways. As they are kept, they are listed with the ids
+ * of their routines. In a file, and in what was kept before courses were
+ * things of their own, a routine names the title of its course, or the file
+ * names one for all its routines: routines of one title then make a course,
+ * in the order they stand.
  */
 export function readRoutines(stored: unknown): Routines {
   const fields = record(stored);
   const taken = new Set<string>();
   const routines: Routine[] = [];
+  /** For each routine, the id it was stored under and the title of its course, if it named one. */
+  const stated: { id: unknown; title: string }[] = [];
   for (const one of list(fields?.routines).slice(0, MAX_ROUTINES)) {
     const routine = record(one);
     if (routine === null) {
       continue;
     }
+    stated.push({ id: routine.id, title: text(routine.course, MAX_NAME) || text(fields?.course, MAX_NAME) });
     routines.push({
       id: readId(routine.id, taken),
       name: text(routine.name, MAX_NAME),
-      course: text(routine.course, MAX_NAME) || text(fields?.course, MAX_NAME),
       references: readReferences(routine.references, MAX_LESSONS),
       goals: list(routine.goals)
         .map((goal) => readGoal(goal, taken))
@@ -391,8 +479,160 @@ export function readRoutines(stored: unknown): Routines {
         .slice(0, MAX_ITEMS),
     });
   }
+  const courses: Course[] = [];
+  /** The routines that are a part of a course already. */
+  const placed = new Set<string>();
+  for (const one of list(fields?.courses).slice(0, MAX_COURSES)) {
+    const course = record(one);
+    if (course === null) {
+      continue;
+    }
+    const parts: string[] = [];
+    for (const named of list(course.routines)) {
+      // The routine that was stored under the id, under whatever id it has now.
+      const at = stated.findIndex((one) => one.id === named && typeof named === "string");
+      if (at >= 0 && !placed.has(routines[at].id)) {
+        placed.add(routines[at].id);
+        parts.push(routines[at].id);
+      }
+    }
+    courses.push({ id: readId(course.id, taken), name: text(course.name, MAX_NAME), routines: parts });
+  }
+  const titled = new Map<string, Course>();
+  routines.forEach((routine, at) => {
+    const { title } = stated[at];
+    if (title === "" || placed.has(routine.id)) {
+      return;
+    }
+    let course = titled.get(title);
+    if (course === undefined && courses.length < MAX_COURSES) {
+      course = { id: readId(undefined, taken), name: title, routines: [] };
+      titled.set(title, course);
+      courses.push(course);
+    }
+    course?.routines.push(routine.id);
+    placed.add(routine.id);
+  });
   const active = routines.find((routine) => routine.id === fields?.active);
-  return { routines, active: active?.id ?? null };
+  return { routines, courses, active: active?.id ?? null };
+}
+
+/** The course that a routine is a part of, or null. */
+export function courseOf(all: Routines, id: string): Course | null {
+  return all.courses.find((course) => course.routines.includes(id)) ?? null;
+}
+
+/**
+ * The routines with their courses put right: no course names a routine that
+ * is not there, and none names one that an earlier course has. Returns what
+ * it was given when there is nothing to put right.
+ */
+export function tidyCourses(all: Routines): Routines {
+  const there = new Set(all.routines.map((routine) => routine.id));
+  const placed = new Set<string>();
+  let changed = false;
+  const courses = all.courses.map((course) => {
+    const parts = course.routines.filter((id) => {
+      const stays = there.has(id) && !placed.has(id);
+      placed.add(id);
+      return stays;
+    });
+    if (parts.length === course.routines.length) {
+      return course;
+    }
+    changed = true;
+    return { ...course, routines: parts };
+  });
+  return changed ? { ...all, courses } : all;
+}
+
+/** What a file brings: routines, and the courses that some of them are parts of. */
+export interface Brought {
+  routines: Routine[];
+  courses: Course[];
+}
+
+/** The courses that are there under the name of one that a file brings. */
+export function coursesAgain(all: Routines, brought: Brought): Course[] {
+  return all.courses.filter((course) => brought.courses.some((one) => one.name === course.name));
+}
+
+/**
+ * The routines with what a file brings taken in, or null when there is no
+ * room for it.
+ *
+ * With `update`, a course that is there under the same name is replaced by
+ * the one brought: its routines go, the new ones take their place, and what
+ * the player had made of it is kept as far as it can be told. Goals that
+ * were ticked off stay ticked off where the part at the same place has a
+ * goal of the same words, and a day that was planned from one of its parts
+ * is planned from the part at the same place.
+ *
+ * Otherwise everything brought is added, and the day is planned from the
+ * first routine of it.
+ */
+export function withBrought(all: Routines, brought: Brought, update: boolean): Routines | null {
+  let routines = [...all.routines];
+  let courses = [...all.courses];
+  let active = all.active;
+  const replaced = new Set<string>();
+  for (const course of brought.courses) {
+    const old = update ? courses.find((one) => one.name === course.name && !replaced.has(one.id)) : undefined;
+    if (old === undefined) {
+      courses.push(course);
+      continue;
+    }
+    replaced.add(course.id);
+    const before = old.routines.map((id) => routines.find((routine) => routine.id === id));
+    const parts = course.routines.map((id, place) => {
+      const part = brought.routines.find((routine) => routine.id === id);
+      const was = before[place];
+      return part === undefined || was === undefined
+        ? part
+        : {
+            ...part,
+            goals: part.goals.map((goal) =>
+              goal.kind === "check"
+                ? { ...goal, met: was.goals.some((one) => one.kind === "check" && one.label === goal.label && one.met) }
+                : goal,
+            ),
+          };
+    });
+    const at = active === null ? -1 : old.routines.indexOf(active);
+    if (at >= 0) {
+      active = course.routines[Math.min(at, course.routines.length - 1)] ?? null;
+    }
+    routines = routines.filter((routine) => !old.routines.includes(routine.id));
+    courses = courses.map((one) => (one.id === old.id ? course : one));
+    // The parts are put where they belong below; here only what replaces them is kept.
+    brought = { ...brought, routines: brought.routines.map((routine) => parts.find((part) => part?.id === routine.id) ?? routine) };
+  }
+  routines = [...routines, ...brought.routines];
+  if (routines.length > MAX_ROUTINES || courses.length > MAX_COURSES) {
+    return null;
+  }
+  if (replaced.size === 0) {
+    active = brought.routines[0]?.id ?? active;
+  }
+  return { routines, courses, active };
+}
+
+/** The routines without a course and the routines that are its parts. */
+export function withoutCourse(all: Routines, id: string): Routines {
+  const course = all.courses.find((one) => one.id === id);
+  if (course === undefined) {
+    return all;
+  }
+  return {
+    routines: all.routines.filter((routine) => !course.routines.includes(routine.id)),
+    courses: all.courses.filter((one) => one.id !== id),
+    active: all.active !== null && course.routines.includes(all.active) ? null : all.active,
+  };
+}
+
+/** The routines that are the parts of a course, in their order. */
+export function partsOf(all: Routines, course: Course): Routine[] {
+  return course.routines.flatMap((id) => all.routines.find((routine) => routine.id === id) ?? []);
 }
 
 /** A new item of a kind, set up the way most are wanted. */
@@ -403,6 +643,13 @@ export function newItem(kind: RoutineItem["kind"], piece: string): RoutineItem {
   }
   if (kind === "changes") {
     return { ...base, kind, minutes: 2, chords: ["A", "D"], seconds: 60, strict: false, choose: false };
+  }
+  if (kind === "strum") {
+    // Down on every beat and on some of the ups: a pattern most songs take.
+    return { ...base, kind, minutes: 3, pattern: "D-DU-UDU", beats: 4, bpm: STRUM_BPM.first, bars: STRUM_BARS.first };
+  }
+  if (kind === "tuning") {
+    return { ...base, kind, minutes: 2, cents: TUNING_CENTS.first };
   }
   return { ...base, kind, minutes: 5, bpm: null, beats: 4 };
 }
@@ -415,6 +662,9 @@ export function newGoal(kind: Goal["kind"], what = ""): Goal {
   if (kind === "changes") {
     return { id: newId(), kind, chords: ["A", "D"], perMinute: 30 };
   }
+  if (kind === "strum") {
+    return { id: newId(), kind, pattern: "D-DU-UDU", beats: 4, bpm: STRUM_BPM.first };
+  }
   return kind === "speed"
     ? { id: newId(), kind, piece: what, pieceName: "", speed: 100 }
     : { id: newId(), kind, label: what, met: false };
@@ -422,12 +672,9 @@ export function newGoal(kind: Goal["kind"], what = ""): Goal {
 
 /** The routine that follows one in its course, or null. */
 export function nextInCourse(all: Routines, id: string): Routine | null {
-  const at = all.routines.findIndex((routine) => routine.id === id);
-  const course = all.routines[at]?.course ?? "";
-  if (course === "") {
-    return null;
-  }
-  return all.routines.slice(at + 1).find((routine) => routine.course === course) ?? null;
+  const course = courseOf(all, id);
+  const next = course?.routines[course.routines.indexOf(id) + 1];
+  return all.routines.find((routine) => routine.id === next) ?? null;
 }
 
 /** The item with an id, and the routine it is in, or null. */
@@ -476,7 +723,7 @@ export function loadRoutines(): Routines {
   try {
     return readRoutines(JSON.parse(localStorage.getItem(KEY) ?? "{}"));
   } catch {
-    return { routines: [], active: null };
+    return { routines: [], courses: [], active: null };
   }
 }
 

@@ -1,5 +1,4 @@
 import { useSignal } from "@preact/signals";
-import { useRef } from "preact/hooks";
 import { history, settings } from "../engine";
 import {
   bestChanges,
@@ -11,22 +10,23 @@ import {
   weakBars,
   weekMinutes,
 } from "../history";
-import { locale, type Message, say, t } from "../i18n";
+import { locale, say, t } from "../i18n";
 import { nameOf } from "../library";
-import { MAX_PACK_SIZE, readPack } from "../pack";
-import { MAX_ROUTINES, nextInCourse, type Routine } from "../routine";
+import { courseOf, MAX_ROUTINES, nextInCourse, partsOf, type Routine } from "../routine";
 import {
   activeRoutine,
   addRoutine,
   changeRoutine,
   hrefTo,
-  importRoutines,
   planFrom,
   practise,
+  practiseStrum,
+  practiseTuning,
   practiseChanges,
   routines,
 } from "../store";
 import { goalStates, type PlanItem, planFromRoutine, planToday } from "../today";
+import { Importer } from "./Importer";
 import { pieceKnown, pieceName, References } from "./items";
 
 /** The days of a week, Monday first, as the language names them. */
@@ -46,12 +46,18 @@ function planName(item: PlanItem): string {
   if (item.mode === "timed") {
     return t("routine.untitled");
   }
+  if (item.mode === "strum") {
+    return t("strum.named", { pattern: item.pattern ?? "" });
+  }
+  if (item.mode === "tuning") {
+    return t("tuning.title");
+  }
   return item.choose === true ? t("plan.anyCheck") : pieceName(item.source, item.scoreName);
 }
 
 /** Whether there is anything to open for an entry of the plan. */
 function canStart(item: PlanItem): boolean {
-  return item.mode === "changes" || item.mode === "timed" || pieceKnown(item.source);
+  return item.mode !== "wait" && item.mode !== "tempo" ? true : pieceKnown(item.source);
 }
 
 function startItem(item: PlanItem): void {
@@ -63,6 +69,15 @@ function startItem(item: PlanItem): void {
       seconds: item.seconds,
       ...(item.strict === undefined ? {} : { strict: item.strict }),
     });
+  } else if (item.mode === "strum") {
+    practiseStrum({
+      ...(item.pattern === undefined ? {} : { pattern: item.pattern }),
+      ...(item.beats === undefined ? {} : { beats: item.beats }),
+      ...(item.bpm === undefined ? {} : { bpm: item.bpm }),
+      ...(item.bars === undefined ? {} : { bars: item.bars }),
+    });
+  } else if (item.mode === "tuning") {
+    practiseTuning(item.cents);
   } else {
     practise(item.source, { mode: item.mode, speed: item.speed, loop: item.loop, autoSpeed: true });
   }
@@ -107,6 +122,27 @@ function Goals({ routine, records }: { routine: Routine; records: readonly Pract
                     <input type="checkbox" checked={goal.met} onChange={(event) => tick(goal.id, event.currentTarget.checked)} />
                     <span class="grow">{goal.label}</span>
                   </label>
+                </li>
+              ) : goal.kind === "strum" ? (
+                <li key={goal.id} class="row">
+                  <div class={`badge ${reached ? "done" : ""}`} aria-hidden="true">
+                    {reached ? "✓" : ""}
+                  </div>
+                  <span class="grow" style={{ flexBasis: "160px" }}>
+                    {t("goal.strum", { pattern: goal.pattern, bpm: goal.bpm })}
+                    <span class="sr-only">{reached ? `, ${t("goal.reached")}` : ""}</span>
+                  </span>
+                  <span class={`small num ${reached ? "good" : "muted"}`}>
+                    {best === null ? t("goal.noRun") : t("goal.bestStrum", { bpm: best })}
+                  </span>
+                  <button
+                    type="button"
+                    class="button"
+                    aria-label={t("library.practiseItem", { name: t("strum.named", { pattern: goal.pattern }) })}
+                    onClick={() => practiseStrum({ pattern: goal.pattern, beats: goal.beats, bpm: goal.bpm })}
+                  >
+                    {t("library.practise")}
+                  </button>
                 </li>
               ) : goal.kind === "speed" ? (
                 <li key={goal.id} class="row">
@@ -215,33 +251,16 @@ export function Today() {
   const minutes = Math.round(minutesOn(records, now));
   const all = routines.value.routines;
   const routine = activeRoutine();
-  const courses = [...new Set(all.map((one) => one.course).filter((course) => course !== ""))];
+  const courses = routines.value.courses;
+  const course = routine === null ? null : courseOf(routines.value, routine.id);
   const plan = routine === null ? planToday(records, now) : planFromRoutine(routine, records, now);
-  const picker = useRef<HTMLInputElement>(null);
-  /** What came of adding or importing a routine, and whether it went wrong. */
-  const notice = useSignal<{ message: Message; failed: boolean } | null>(null);
-  const full: Message = { key: "pack.full", params: { count: MAX_ROUTINES } };
+  /** Whether a routine could not be added for want of room. */
+  const full = useSignal(false);
   const create = () => {
     const made = addRoutine("");
-    if (made === null) {
-      notice.value = { message: full, failed: true };
-    } else {
+    full.value = made === null;
+    if (made !== null) {
       location.hash = hrefTo("routine", made.id);
-    }
-  };
-  const importFile = async (file: File | undefined) => {
-    if (file === undefined) {
-      return;
-    }
-    // The size is looked at before the file is, so that a huge one is never read.
-    const read = file.size > MAX_PACK_SIZE ? { error: "tooLarge" as const } : readPack(await file.text());
-    if ("error" in read) {
-      notice.value = { message: { key: `pack.${read.error}` }, failed: true };
-    } else if (!importRoutines(read.routines)) {
-      notice.value = { message: full, failed: true };
-    } else {
-      const names = read.routines.map((one) => (one.name === "" ? t("routine.unnamed") : one.name)).join(", ");
-      notice.value = { message: { key: "pack.imported", params: { names } }, failed: false };
     }
   };
   const next = plan.findIndex((item) => !item.done);
@@ -283,10 +302,10 @@ export function Today() {
         <section class="card" style={{ flex: "2 1 520px" }} aria-labelledby="plan-title">
           <div class="row spread">
             <div>
-              {routine !== null && routine.course !== "" && (
-                <div class="small muted" id="plan-course">
-                  {routine.course}
-                </div>
+              {course !== null && (
+                <a class="small muted" id="plan-course" href={hrefTo("course", course.id)}>
+                  {course.name === "" ? t("course.unnamed") : course.name}
+                </a>
               )}
               <h2 id="plan-title">{routine === null ? t("today.plan") : routineName(routine)}</h2>
             </div>
@@ -307,21 +326,19 @@ export function Today() {
                 >
                   <option value="">{t("today.automatic")}</option>
                   {all
-                    .filter((one) => one.course === "")
+                    .filter((one) => courseOf(routines.value, one.id) === null)
                     .map((one) => (
                       <option key={one.id} value={one.id}>
                         {routineName(one)}
                       </option>
                     ))}
-                  {courses.map((course) => (
-                    <optgroup key={course} label={course}>
-                      {all
-                        .filter((one) => one.course === course)
-                        .map((one) => (
-                          <option key={one.id} value={one.id}>
-                            {routineName(one)}
-                          </option>
-                        ))}
+                  {courses.map((one) => (
+                    <optgroup key={one.id} label={one.name === "" ? t("course.unnamed") : one.name}>
+                      {partsOf(routines.value, one).map((part) => (
+                        <option key={part.id} value={part.id}>
+                          {routineName(part)}
+                        </option>
+                      ))}
                     </optgroup>
                   ))}
                 </select>
@@ -335,29 +352,11 @@ export function Today() {
             <button type="button" id="new-routine" class="button" onClick={create}>
               {t("today.newRoutine")}
             </button>
-            <button type="button" class="button" onClick={() => picker.current?.click()}>
-              {t("today.importRoutine")}
-            </button>
-            <input
-              ref={picker}
-              id="import-routine"
-              type="file"
-              hidden
-              accept=".json,application/json"
-              onChange={(event) => {
-                void importFile(event.currentTarget.files?.[0]);
-                event.currentTarget.value = "";
-              }}
-            />
+            <Importer id="import-routine" label={t("today.importRoutine")} />
           </div>
-          {notice.value !== null && (
-            <div
-              id="routine-notice"
-              class={notice.value.failed ? "message" : "small good"}
-              role={notice.value.failed ? "alert" : "status"}
-              style={{ marginTop: "12px" }}
-            >
-              {say(notice.value.message)}
+          {full.value && (
+            <div class="message" role="alert" style={{ marginTop: "12px" }}>
+              {t("pack.full", { count: MAX_ROUTINES })}
             </div>
           )}
           {routine !== null && routine.references.length > 0 && (

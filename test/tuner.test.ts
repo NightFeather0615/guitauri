@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { Analyzer } from "../src/dsp/analyzer";
-import { Tuner, type TunerFrame } from "../src/dsp/tuner";
+import { TUNED_FOR, Tuner, type TunerFrame, TuningCheck } from "../src/dsp/tuner";
 import { SAMPLE_RATE } from "./helpers";
 import { synthesize } from "./synth";
 import { readWav } from "./wav";
@@ -93,5 +93,62 @@ describe("tuner", () => {
     const median = cents[Math.floor(cents.length / 2)];
     expect(median).toBeLessThan(-4);
     expect(median).toBeGreaterThan(-14);
+  });
+});
+
+describe("tuning the guitar string by string", () => {
+  /** Holds a reading for `seconds` from `from`, a hundredth of a second at a time. */
+  const hold = (check: TuningCheck, from: number, seconds: number, string: number, cents: number) => {
+    const found: number[] = [];
+    for (let time = from; time <= from + seconds + 1e-9; time += 0.01) {
+      const tuned = check.push(time, { string, cents });
+      if (tuned !== null) {
+        found.push(tuned);
+      }
+    }
+    return found;
+  };
+
+  test("a string is in tune once it stayed within reach for a moment", () => {
+    const check = new TuningCheck(5);
+    expect(hold(check, 0, TUNED_FOR - 0.1, 2, 3)).toEqual([]);
+    expect(check.tuned[2]).toBe(false);
+    expect(hold(check, 1, TUNED_FOR + 0.05, 2, 3)).toEqual([2]);
+    expect(check.tuned).toEqual([false, false, true, false, false, false]);
+    // It is found in tune once, whatever is heard of it afterwards.
+    expect(hold(check, 3, 2, 2, -2)).toEqual([]);
+    expect(hold(check, 6, 2, 2, 30)).toEqual([]);
+    expect(check.tuned[2]).toBe(true);
+  });
+
+  test("a string that is off, or that drifts off in between, is not in tune", () => {
+    const check = new TuningCheck(5);
+    expect(hold(check, 0, 3, 0, 9)).toEqual([]);
+    expect(hold(check, 4, TUNED_FOR / 2, 0, 2)).toEqual([]);
+    check.push(4.5, { string: 0, cents: 12 });
+    expect(hold(check, 4.6, TUNED_FOR / 2, 0, 2)).toEqual([]);
+    // Silence in between starts the moment anew as well.
+    check.push(5.2, null);
+    expect(hold(check, 5.3, TUNED_FOR / 2, 0, 2)).toEqual([]);
+    expect(check.tuned[0]).toBe(false);
+  });
+
+  test("the strings are tuned in any order, and all six make it done", () => {
+    const check = new TuningCheck(5);
+    let time = 0;
+    for (const string of [5, 0, 3, 1, 4]) {
+      expect(hold(check, time, 1, string, -4)).toEqual([string]);
+      time += 2;
+      expect(check.done).toBe(false);
+    }
+    expect(hold(check, time, 1, 2, 5)).toEqual([2]);
+    expect(check.done).toBe(true);
+  });
+
+  test("another string heard in the middle starts its own moment", () => {
+    const check = new TuningCheck(5);
+    hold(check, 0, TUNED_FOR / 2, 1, 0);
+    expect(hold(check, TUNED_FOR / 2 + 0.01, TUNED_FOR / 2 + 0.02, 4, 0)).toEqual([]);
+    expect(check.tuned.some((one) => one)).toBe(false);
   });
 });

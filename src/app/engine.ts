@@ -12,8 +12,16 @@ import { Analyzer, type Frame } from "../dsp/analyzer";
 import { ChangeCounter } from "../dsp/changes";
 import { midiToName } from "../dsp/notes";
 import { WaitModeSession } from "../dsp/session";
+import {
+  layOut,
+  readPattern,
+  STRUM_TOLERANCE,
+  StrumDetector,
+  StrumJudge,
+  type StrumPattern,
+} from "../dsp/strum";
 import { type TimedResult, TempoSession } from "../dsp/tempo";
-import { Tuner, type TunerReading } from "../dsp/tuner";
+import { Tuner, type TunerReading, TuningCheck } from "../dsp/tuner";
 import type { MatchKind } from "../dsp/verifier";
 import { measureLatency, Metronome, playClick } from "../metronome";
 import { DEFAULT_SPEED_RULE, nextSpeed, type PassPlan, planPass, summarize } from "../plan";
@@ -25,6 +33,8 @@ import {
   type PassRecord,
   type PracticeRecord,
   saveHistory,
+  strumSource,
+  TUNING_SOURCE,
 } from "./history";
 import type { Message } from "./i18n";
 import { loadScore, type Piece } from "./library";
@@ -361,6 +371,8 @@ export async function startPractice(wanted: PracticeConfig): Promise<boolean> {
   stopRun();
   endChanges();
   endTimed();
+  endStrum();
+  endTuning();
   const inRange = steps.value.filter((step) => step.bar >= wanted.from && step.bar <= wanted.to);
   if (inRange.length === 0) {
     pieceError.value = { key: "piece.noNotes" };
@@ -618,7 +630,10 @@ function onBlock(block: Float32Array, time: number): void {
     }
   }
   tuner.push(frame);
-  if (take !== null && (running || changes !== null)) {
+  if (tuningRun !== null) {
+    followTuning(tuningRun, frame);
+  }
+  if (take !== null && (running || changes !== null || strum !== null)) {
     take.start ??= frame.time - block.length / take.sampleRate;
     if (frame.time - take.start > MAX_TAKE_SECONDS) {
       take.truncated = true;
@@ -636,6 +651,9 @@ function onBlock(block: Float32Array, time: number): void {
   }
   if (changes !== null) {
     countChanges(changes, frame);
+  }
+  if (strum !== null) {
+    followStrum(strum, frame);
   }
   if (!running) {
     return;
@@ -726,6 +744,8 @@ export async function startChanges(wanted: ChangesConfig): Promise<boolean> {
   endPractice();
   endChanges();
   endTimed();
+  endStrum();
+  endTuning();
   if (!(await listen()) || capture === null || !(await clockReady()) || clockOffset === null) {
     return false;
   }
@@ -850,6 +870,321 @@ export function endChanges(): void {
   });
 }
 
+// --- Strumming a pattern -----------------------------------------------------
+
+/** A pattern to strum along with the metronome, and how fast and how long. */
+export interface StrumConfig {
+  /** The pattern as it is written, and the beats of its bar. */
+  pattern: string;
+  beats: number;
+  bpm: number;
+  /** Bars to strum. */
+  bars: number;
+}
+
+export type StrumPhase = "idle" | "ready" | "strumming" | "finished" | "stopped";
+
+export const strumPhase = signal<StrumPhase>("idle");
+/** How the run that is going, or the one that ended last, was set up. */
+export const strumRun = signal<StrumConfig | null>(null);
+/**
+ * The place of the bar that is due, counted from zero; during the count-in
+ * the beats left of it as a negative number; null when nothing runs.
+ */
+export const strumPlace = signal<number | null>(null);
+/** For each place of the bar, how the latest stroke there went; null where none was decided. */
+export const strumMarks = signal<(boolean | null)[]>([]);
+/** Strokes decided so far, those on time, and strums too many. */
+export const strumCount = signal({ strokes: 0, hits: 0, extras: 0 });
+/** How much of the run is over, from 0 to 1. */
+export const strumShare = signal(0);
+
+/** One run of strumming. */
+interface StrumGoing {
+  config: StrumConfig;
+  pattern: StrumPattern;
+  detector: StrumDetector;
+  judge: StrumJudge;
+  /** Every strum heard, on the clock of the frames. */
+  heard: number[];
+  /** Frame times at which the first bar begins and the last one ends. */
+  begins: number;
+  ends: number;
+  /** The last place, counted over all bars, whose mark of the bar before was taken away. */
+  cleared: number;
+  output: GainNode;
+  startedAt: number;
+}
+
+let strum: StrumGoing | null = null;
+/** The run that ended last, for the exported sample. */
+let lastStrum: StrumGoing | null = null;
+
+/** Starts a run after a bar of count-in. Returns false if it could not. */
+export async function startStrum(wanted: StrumConfig): Promise<boolean> {
+  const pattern = readPattern(wanted.pattern, wanted.beats);
+  if (pattern === undefined) {
+    return false;
+  }
+  endPractice();
+  endChanges();
+  endTimed();
+  endStrum();
+  endTuning();
+  if (!(await listen()) || capture === null || !(await clockReady()) || clockOffset === null) {
+    return false;
+  }
+  const context = capture.context;
+  judging = currentJudging();
+  take = {
+    blocks: [],
+    sampleRate: capture.sampleRate,
+    device: capture.label,
+    startedAt: new Date(),
+    start: null,
+    onsets: [],
+    truncated: false,
+  };
+  const beat = 60 / wanted.bpm;
+  const output = context.createGain();
+  output.connect(context.destination);
+  // A bar of count-in, then a click to every beat, the first of a bar marked.
+  const first = context.currentTime + 0.3;
+  for (let i = 0; i < (wanted.bars + 1) * wanted.beats; i++) {
+    playClick(output, first + i * beat, i % wanted.beats === 0 ? "accent" : "beat");
+  }
+  const go = first + wanted.beats * beat;
+  // What is strummed on a click is heard this much after the click was due.
+  const begins = go + latencySeconds() - clockOffset;
+  const ends = begins + wanted.bars * wanted.beats * beat;
+  strum = {
+    config: wanted,
+    pattern,
+    detector: new StrumDetector(),
+    judge: new StrumJudge(layOut(pattern, wanted.bpm, wanted.bars, begins), STRUM_TOLERANCE),
+    heard: [],
+    begins,
+    ends,
+    cleared: -1,
+    output,
+    startedAt: Date.now(),
+  };
+  lastStrum = strum;
+  batch(() => {
+    strumRun.value = wanted;
+    strumPhase.value = "ready";
+    strumPlace.value = -wanted.beats;
+    strumMarks.value = pattern.strokes.map(() => null);
+    strumCount.value = { strokes: 0, hits: 0, extras: 0 };
+    strumShare.value = 0;
+    canExport.value = true;
+  });
+  return true;
+}
+
+function followStrum(going: StrumGoing, frame: Frame): void {
+  const { config, pattern, judge } = going;
+  const beat = 60 / config.bpm;
+  const each = beat * (pattern.beats / pattern.strokes.length);
+  const began = going.detector.push(frame);
+  // Strums before the first bar are the player finding the beat, and one
+  // on the beat after the last bar is the player coming to rest.
+  if (began !== null && began >= going.begins - STRUM_TOLERANCE && began < going.ends - each / 2) {
+    going.heard.push(began);
+    judge.strum(began);
+  }
+  // A strum is told a little after it began: a stroke is decided as much later.
+  const decided = judge.advance(frame.time - going.detector.lag);
+  const since = frame.time - going.begins;
+  batch(() => {
+    if (since < 0) {
+      set(strumPlace, -Math.ceil(-since / beat));
+    } else {
+      set(strumPhase, "strumming");
+      set(strumPlace, Math.min(config.bars * pattern.strokes.length - 1, Math.floor(since / each)) % pattern.strokes.length);
+      set(strumShare, Math.min(1, since / (going.ends - going.begins)));
+    }
+    // A place shows how it went until it comes up again in the next bar.
+    const coming = Math.min(config.bars * pattern.strokes.length - 1, Math.round(since / each));
+    if (coming > going.cleared) {
+      const marks = [...strumMarks.value];
+      while (going.cleared < coming) {
+        marks[++going.cleared % pattern.strokes.length] = null;
+      }
+      strumMarks.value = marks;
+    }
+    if (decided.length > 0 || judge.extras.length !== strumCount.value.extras) {
+      const marks = [...strumMarks.value];
+      for (const result of decided) {
+        marks[result.place % pattern.strokes.length] = result.hit;
+      }
+      // A strum where the hand was to pass over the strings shows there.
+      for (const time of judge.extras.slice(strumCount.value.extras)) {
+        const place = Math.round((time - going.begins) / each);
+        if (place >= 0 && pattern.strokes[place % pattern.strokes.length] === "-") {
+          marks[place % pattern.strokes.length] = false;
+        }
+      }
+      strumMarks.value = marks;
+      strumCount.value = {
+        strokes: judge.results.length,
+        hits: judge.results.filter((result) => result.hit).length,
+        extras: judge.extras.length,
+      };
+    }
+  });
+  if (frame.time >= going.ends + STRUM_TOLERANCE && judge.done) {
+    closeStrum(going, true);
+  }
+}
+
+/** Ends a run and writes it into the history if it came to anything. */
+function closeStrum(going: StrumGoing, finished: boolean): void {
+  strum = null;
+  if (!finished) {
+    going.output.disconnect();
+  }
+  const { config, judge } = going;
+  const hits = judge.results.filter((result) => result.hit);
+  const seconds = (Date.now() - going.startedAt) / 1000;
+  if (finished || seconds >= 15) {
+    history.value = [
+      ...history.value,
+      {
+        source: strumSource(config.pattern, config.beats),
+        name: config.pattern,
+        mode: "strum",
+        startedAt: going.startedAt,
+        seconds: Math.round(seconds),
+        pattern: config.pattern,
+        beats: config.beats,
+        bpm: config.bpm,
+        strokes: judge.results.length,
+        hits: hits.length,
+        extras: judge.extras.length,
+        bias:
+          hits.length === 0
+            ? null
+            : Math.round((hits.reduce((sum, result) => sum + (result.error ?? 0), 0) / hits.length) * 1000),
+        finished,
+      },
+    ];
+    saveHistory(history.value);
+  }
+  batch(() => {
+    strumPhase.value = finished ? "finished" : "stopped";
+    strumPlace.value = null;
+    strumShare.value = finished ? 1 : strumShare.value;
+  });
+}
+
+/** Stops the run where it is. */
+export function stopStrum(): void {
+  if (strum !== null) {
+    closeStrum(strum, false);
+  }
+}
+
+/** Stops and clears the run, as when the screen is left. */
+export function endStrum(): void {
+  stopStrum();
+  if (lastStrum !== null) {
+    lastStrum = null;
+    take = null;
+    canExport.value = false;
+  }
+  batch(() => {
+    strumPhase.value = "idle";
+    strumPlace.value = null;
+    strumCount.value = { strokes: 0, hits: 0, extras: 0 };
+  });
+}
+
+// --- Tuning the guitar -------------------------------------------------------
+
+export type TuningPhase = "idle" | "tuning" | "finished" | "stopped";
+
+export const tuningPhase = signal<TuningPhase>("idle");
+/** For each string, the sixth first, whether it was found in tune. */
+export const tunedStrings = signal<boolean[]>([]);
+
+interface TuningGoing {
+  check: TuningCheck;
+  startedAt: number;
+}
+
+let tuningRun: TuningGoing | null = null;
+
+/**
+ * Begins to follow the guitar being tuned, until every string was heard
+ * within `cents` of its pitch. Returns false if it could not listen.
+ */
+export async function startTuning(cents: number): Promise<boolean> {
+  endPractice();
+  endChanges();
+  endTimed();
+  endStrum();
+  endTuning();
+  if (!(await listen())) {
+    return false;
+  }
+  lockTuner(null);
+  tuningRun = { check: new TuningCheck(cents), startedAt: Date.now() };
+  batch(() => {
+    tuningPhase.value = "tuning";
+    tunedStrings.value = [...tuningRun!.check.tuned];
+  });
+  return true;
+}
+
+function followTuning(going: TuningGoing, frame: Frame): void {
+  if (going.check.push(frame.time, tuner.read(frame.time)) === null) {
+    return;
+  }
+  tunedStrings.value = [...going.check.tuned];
+  if (going.check.done) {
+    closeTuning(going, true);
+  }
+}
+
+function closeTuning(going: TuningGoing, finished: boolean): void {
+  tuningRun = null;
+  const tuned = going.check.tuned.filter((one) => one).length;
+  if (finished || tuned > 0) {
+    history.value = [
+      ...history.value,
+      {
+        source: TUNING_SOURCE,
+        name: "",
+        mode: "tuning",
+        startedAt: going.startedAt,
+        seconds: Math.round((Date.now() - going.startedAt) / 1000),
+        cents: going.check.cents,
+        tuned,
+        finished,
+      },
+    ];
+    saveHistory(history.value);
+  }
+  tuningPhase.value = finished ? "finished" : "stopped";
+}
+
+/** Stops following the tuning where it is. */
+export function stopTuning(): void {
+  if (tuningRun !== null) {
+    closeTuning(tuningRun, false);
+  }
+}
+
+/** Stops and clears it, as when the screen is left. */
+export function endTuning(): void {
+  stopTuning();
+  batch(() => {
+    tuningPhase.value = "idle";
+    tunedStrings.value = [];
+  });
+}
+
 // --- Timed practice ----------------------------------------------------------
 
 /**
@@ -898,6 +1233,8 @@ export function startTimed(wanted: TimedConfig): void {
   endPractice();
   endChanges();
   endTimed();
+  endStrum();
+  endTuning();
   const context = toolsContext();
   void context.resume();
   const output = context.createGain();
@@ -1169,6 +1506,33 @@ function buildReport(recorded: Take, note: string) {
     onsetsSeconds: recorded.onsets.map((time) => round(time, 3)),
     steps: describe(rangeSteps.value),
   };
+  if (lastStrum !== null) {
+    const { config: run, judge, heard, begins, ends } = lastStrum;
+    return {
+      ...common,
+      source: strumSource(run.pattern, run.beats),
+      steps: [],
+      mode: "strum",
+      pattern: run.pattern,
+      beats: run.beats,
+      bpm: run.bpm,
+      bars: run.bars,
+      toleranceSeconds: STRUM_TOLERANCE,
+      latencySeconds: round(latencySeconds(), 3),
+      beginsAtSeconds: round(begins - start, 3),
+      endsAtSeconds: round(ends - start, 3),
+      // Every stroke the pattern asked for, with when it was due.
+      strokes: judge.results.map((result) => ({
+        place: result.place,
+        dueAtSeconds: round(result.time - start, 3),
+        hit: result.hit,
+        errorMs: result.error === null ? null : Math.round(result.error * 1000),
+      })),
+      // Every strum that was heard, and those of them that no stroke took.
+      heardAtSeconds: heard.map((time) => round(time - start, 3)),
+      extrasAtSeconds: judge.extras.map((time) => round(time - start, 3)),
+    };
+  }
   if (lastChanges !== null) {
     const { config, counter, begins, ends } = lastChanges;
     return {
@@ -1249,11 +1613,13 @@ export function exportSample(note: string): void {
     return;
   }
   const subject =
-    lastChanges !== null
-      ? `changes-${lastChanges.config.chords.join("-")}`
-      : piece.value?.kind === "file"
-        ? piece.value.name
-        : (piece.value?.id ?? "score");
+    lastStrum !== null
+      ? `strum-${lastStrum.config.pattern.replaceAll("-", "_")}-${lastStrum.config.bpm}`
+      : lastChanges !== null
+        ? `changes-${lastChanges.config.chords.join("-")}`
+        : piece.value?.kind === "file"
+          ? piece.value.name
+          : (piece.value?.id ?? "score");
   const source = subject.replace(/[^\p{L}\p{N}_-]+/gu, "-");
   const t = take.startedAt;
   const pad = (value: number) => String(value).padStart(2, "0");

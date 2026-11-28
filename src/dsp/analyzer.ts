@@ -15,6 +15,12 @@ export interface Frame {
   /** Whether a note attack starts in this hop. */
   onset: boolean;
   /**
+   * How far the spectrum rose in this hop, relative to what was there: 0
+   * while strings only ring, 1 when as much came new as there was. An
+   * attack is where it passes a threshold; strums are heard by it as well.
+   */
+  flux: number;
+  /**
    * Monophonic pitch, or null when the hop is too quiet.
    *
    * It is worked out when it is first asked for, because it costs several
@@ -128,6 +134,7 @@ export class Analyzer {
       time: (this.hops * this.hopSize) / this.sampleRate,
       rmsDb,
       onset,
+      flux: this.onset.lastFlux,
       get pitch() {
         if (!known) {
           pitch = detect();

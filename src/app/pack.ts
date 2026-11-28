@@ -7,22 +7,24 @@
  * {@link readRoutines} lets through, and gives everything new ids, so that
  * it neither replaces what is there nor takes over its records.
  */
-import { newId, readRoutines, type Routine } from "./routine";
+import { type Brought, newId, readRoutines, type Routine } from "./routine";
 
 /**
  * What a file says it is. The number goes up when an older app would not
  * read all that a file holds: 2 brought courses and goals, 3 more chords
  * to count changes between, 4 the checks of chords and goals for a speed,
  * 5 checks in a fingering of one's own and chords left to the player, 6
- * the metre of a metronome and progressions of chords.
+ * the metre of a metronome and progressions of chords, 7 strumming and
+ * tuning.
  */
-export const PACK_FORMAT = "guitauri-routines/6";
+export const PACK_FORMAT = "guitauri-routines/7";
 
 const FAMILY = "guitauri-routines/";
 
 /** The formats that are read: this one and those before it, which it holds. */
 const READ = new Set([
   PACK_FORMAT,
+  "guitauri-routines/6",
   "guitauri-routines/5",
   "guitauri-routines/4",
   "guitauri-routines/3",
@@ -44,13 +46,17 @@ function fresh(routine: Routine): Routine {
   };
 }
 
-/** The text of a file holding the given routines. */
-export function writePack(routines: readonly Routine[]): string {
-  return `${JSON.stringify({ format: PACK_FORMAT, routines: routines.map(fresh) }, null, 2)}\n`;
+/**
+ * The text of a file holding the given routines. With the name of a course,
+ * they are the parts of that course, in their order.
+ */
+export function writePack(routines: readonly Routine[], course = ""): string {
+  const held = { format: PACK_FORMAT, ...(course === "" ? {} : { course }), routines: routines.map(fresh) };
+  return `${JSON.stringify(held, null, 2)}\n`;
 }
 
-/** The routines a file holds, as new ones, or why it could not be read. */
-export function readPack(text: string): { routines: Routine[] } | { error: PackError } {
+/** What a file holds, as new routines and courses, or why it could not be read. */
+export function readPack(text: string): Brought | { error: PackError } {
   if (text.length > MAX_PACK_SIZE) {
     return { error: "tooLarge" };
   }
@@ -68,13 +74,21 @@ export function readPack(text: string): { routines: Routine[] } | { error: PackE
   if (!READ.has(format)) {
     return { error: "newer" };
   }
-  const routines = readRoutines(parsed).routines.map((routine) => ({
+  const read = readRoutines(parsed);
+  /** For each routine as it was read, the id it is given here. */
+  const renamed = new Map(read.routines.map((routine) => [routine.id, newId()]));
+  const routines = read.routines.map((routine) => ({
     ...routine,
-    id: newId(),
+    id: renamed.get(routine.id) ?? newId(),
     goals: fresh(routine).goals.map((goal) => ({ ...goal, id: newId() })),
     items: routine.items.map((item) => ({ ...item, id: newId() })),
   }));
-  return routines.length === 0 ? { error: "empty" } : { routines };
+  const courses = read.courses.map((course) => ({
+    id: newId(),
+    name: course.name,
+    routines: course.routines.flatMap((id) => renamed.get(id) ?? []),
+  }));
+  return routines.length === 0 ? { error: "empty" } : { routines, courses };
 }
 
 /** A name for the file of a routine or a course, from its own name. */

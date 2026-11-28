@@ -68,7 +68,34 @@ export interface TimedRecord extends RecordBase {
   finished: boolean;
 }
 
-export type PracticeRecord = SessionRecord | ChangesRecord | TimedRecord;
+/** One run of strumming a pattern along with the metronome, as it is remembered. */
+export interface StrumRecord extends RecordBase {
+  mode: "strum";
+  /** The pattern as it is written, and the beats of its bar. */
+  pattern: string;
+  beats: number;
+  bpm: number;
+  /** Strokes the run asked for, those that came on time, and strums too many. */
+  strokes: number;
+  hits: number;
+  extras: number;
+  /** Mean signed error of the strokes on time, in milliseconds; null without any. */
+  bias: number | null;
+  /** Whether it ran to the end. Only then does it say anything. */
+  finished: boolean;
+}
+
+/** The guitar tuned string by string, as it is remembered. */
+export interface TuningRecord extends RecordBase {
+  mode: "tuning";
+  /** How close to its pitch a string had to be, in cents. */
+  cents: number;
+  /** Strings that were found in tune, of six. */
+  tuned: number;
+  finished: boolean;
+}
+
+export type PracticeRecord = SessionRecord | ChangesRecord | TimedRecord | StrumRecord | TuningRecord;
 
 const isSession = (record: PracticeRecord): record is SessionRecord =>
   record.mode === "wait" || record.mode === "tempo";
@@ -214,6 +241,60 @@ export function bestChanges(records: readonly PracticeRecord[], source: string):
 export function changesPairs(records: readonly PracticeRecord[]): ChangesRecord[] {
   const latest = new Map<string, ChangesRecord>();
   for (const record of records.filter(isChanges)) {
+    const known = latest.get(record.source);
+    if (known === undefined || record.startedAt > known.startedAt) {
+      latest.set(record.source, record);
+    }
+  }
+  return [...latest.values()].sort((a, b) => b.startedAt - a.startedAt);
+}
+
+const isStrum = (record: PracticeRecord): record is StrumRecord => record.mode === "strum";
+
+/** Identifies a strumming pattern in the records, whatever tempo it was played at. */
+export function strumSource(pattern: string, beats: number): string {
+  return `strum:${beats}:${pattern}`;
+}
+
+/** What the tuning of the guitar is known by in the records. */
+export const TUNING_SOURCE = "tuning";
+
+/** Most strums too many, as a share of the strokes, for a run to have gone well. */
+const EXTRA_SHARE = 0.1;
+
+/**
+ * Whether a run of a pattern went well: it ran to the end, nine strokes in
+ * ten came on time, and no more than one strum in ten was one too many.
+ */
+export function strumWentWell(record: StrumRecord): boolean {
+  return (
+    record.finished &&
+    record.strokes > 0 &&
+    record.hits / record.strokes >= PASS_SHARE &&
+    record.extras <= record.strokes * EXTRA_SHARE
+  );
+}
+
+/** The runs of a pattern that went to the end, oldest first. */
+export function strumRuns(records: readonly PracticeRecord[], source: string): StrumRecord[] {
+  return records
+    .filter(isStrum)
+    .filter((record) => record.source === source && record.finished)
+    .sort((a, b) => a.startedAt - b.startedAt);
+}
+
+/** The fastest a pattern was strummed at in a run that went well, in beats a minute, or null. */
+export function bestStrum(records: readonly PracticeRecord[], source: string): number | null {
+  const tempos = strumRuns(records, source)
+    .filter(strumWentWell)
+    .map((record) => record.bpm);
+  return tempos.length === 0 ? null : Math.max(...tempos);
+}
+
+/** The patterns that were strummed, most lately practised first. */
+export function strumPatterns(records: readonly PracticeRecord[]): StrumRecord[] {
+  const latest = new Map<string, StrumRecord>();
+  for (const record of records.filter(isStrum)) {
     const known = latest.get(record.source);
     if (known === undefined || record.startedAt > known.startedAt) {
       latest.set(record.source, record);
