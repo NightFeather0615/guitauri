@@ -124,18 +124,23 @@ export function chordCheckId(chord: string, frets?: Fingering): string {
  * chord mutes.
  */
 export function readChordCheck(id: string): ChordCheck | undefined {
-  if (!id.startsWith(CHORD_CHECK)) {
-    return undefined;
-  }
-  const [name, written, ...more] = id.slice(CHORD_CHECK.length).split(":");
+  return id.startsWith(CHORD_CHECK) ? readFingered(id.slice(CHORD_CHECK.length)) : undefined;
+}
+
+/**
+ * A chord as it is written where a fingering can be given with it: its name,
+ * or the name, a colon and a fingering of it.
+ */
+function readFingered(written: string): ChordCheck | undefined {
+  const [name, fingering, ...more] = written.split(":");
   const chord = findChord(name);
   if (chord === undefined || more.length > 0) {
     return undefined;
   }
-  if (written === undefined) {
+  if (fingering === undefined) {
     return { chord, frets: chord.frets, usual: true };
   }
-  const frets = readFingering(written);
+  const frets = readFingering(fingering);
   if (frets === null) {
     return undefined;
   }
@@ -145,6 +150,10 @@ export function readChordCheck(id: string): ChordCheck | undefined {
     return undefined;
   }
   return { chord, frets, usual: fingeringText(frets) === fingeringText(chord.frets) };
+}
+
+function writeFingered(one: ChordCheck): string {
+  return one.usual ? one.chord.name : `${one.chord.name}:${fingeringText(one.frets)}`;
 }
 
 /** Times a chord is gone through when it is checked. */
@@ -165,4 +174,91 @@ export function chordCheckTex(frets: Fingering): string {
   }
   bars.push(`:1 (${notes.join(" ")})`);
   return `\\tempo 60\n${Array<string>(CHECK_ROUNDS).fill(bars.join(" | ")).join(" | ")}`;
+}
+
+/**
+ * Chords to play one after the other, bar by bar: a blues, the chords of a
+ * song. Each bar holds one chord, or two or four that share it evenly.
+ */
+export interface Progression {
+  bars: ChordCheck[][];
+}
+
+const PROGRESSION = "chord-progression:";
+
+/** Most bars of a progression, and the longest its id may be. */
+export const MAX_PROGRESSION_BARS = 64;
+export const MAX_PROGRESSION_ID = 200;
+
+/**
+ * Reads chords written bar by bar: bars set apart by commas or spaces, the
+ * chords of a bar joined by hyphens, a bar followed by an asterisk and a
+ * number to have it so many times. `G7*4, C7*2, G7*2, D7, C7, G7, D7` is a
+ * blues in G; `G-D, Em-C` has two chords to a bar. A chord may come with a
+ * fingering, as in the id of a chord check. Returns undefined for anything
+ * else, for a bar of three chords or more than four, and for too many bars.
+ */
+export function readBars(written: string): Progression | undefined {
+  const bars: ChordCheck[][] = [];
+  for (const token of written.split(/[\s,]+/).filter((one) => one !== "")) {
+    const [, chords, times = "1"] = /^([^*]+)(?:\*([1-9][0-9]?))?$/.exec(token) ?? [];
+    if (chords === undefined) {
+      return undefined;
+    }
+    const bar = chords.split("-").map(readFingered);
+    if (![1, 2, 4].includes(bar.length) || bar.some((one) => one === undefined)) {
+      return undefined;
+    }
+    for (let i = 0; i < Number(times); i++) {
+      bars.push(bar as ChordCheck[]);
+    }
+    if (bars.length > MAX_PROGRESSION_BARS) {
+      return undefined;
+    }
+  }
+  return bars.length === 0 ? undefined : { bars };
+}
+
+/** The bars of a progression as they are written, a run of the same bar once with its count. */
+export function barsText(progression: Progression, between = ","): string {
+  const runs: { bar: string; times: number }[] = [];
+  for (const bar of progression.bars) {
+    const written = bar.map(writeFingered).join("-");
+    const last = runs.at(-1);
+    if (last?.bar === written) {
+      last.times++;
+    } else {
+      runs.push({ bar: written, times: 1 });
+    }
+  }
+  return runs.map(({ bar, times }) => (times === 1 ? bar : `${bar}*${times}`)).join(between);
+}
+
+/**
+ * Names a progression as a piece: `chord-progression:` and its bars, as
+ * {@link readBars} reads them and {@link barsText} writes them.
+ */
+export function progressionId(progression: Progression): string {
+  return `${PROGRESSION}${barsText(progression)}`;
+}
+
+/** The progression that a piece is, if it is one. */
+export function readProgression(id: string): Progression | undefined {
+  // Elsewhere an id is cut at this length; one that long is not taken here,
+  // rather than read as another progression than it was.
+  if (!id.startsWith(PROGRESSION) || id.length > MAX_PROGRESSION_ID || /\s/.test(id)) {
+    return undefined;
+  }
+  return readBars(id.slice(PROGRESSION.length));
+}
+
+/**
+ * A progression in alphaTex: every chord strummed once where it begins, and
+ * left to ring for its share of the bar.
+ */
+export function progressionTex(progression: Progression): string {
+  const strummed = (one: ChordCheck) =>
+    `(${one.frets.flatMap((fret, i) => (fret === null ? [] : [`${fret}.${6 - i}`])).join(" ")})`;
+  const bars = progression.bars.map((bar) => `:${bar.length} ${bar.map(strummed).join(" ")}`);
+  return `\\tempo 60\n${bars.join(" | ")}`;
 }

@@ -47,7 +47,7 @@ import {
   planToday,
 } from "../src/app/today";
 import { CHORDS, findChord } from "../src/chords";
-import { chordCheckId, EXERCISES, readChordCheck } from "../src/exercises";
+import { chordCheckId, EXERCISES, progressionId, readBars, readChordCheck } from "../src/exercises";
 import { DEFAULT_VERIFIER_OPTIONS } from "../src/dsp/verifier";
 
 /** Noon on a day of November 2026; the 28th is a Saturday. */
@@ -611,6 +611,26 @@ describe("routines", () => {
       { key: "plan.timedClick", params: { bpm: 90 } },
       { key: "plan.timed" },
     ]);
+  });
+
+  test("a chord progression is a piece without being listed, named by its bars", () => {
+    const blues = readBars("G7*4,C7*2,G7*2,D7,C7,G7,D7");
+    const id = blues === undefined ? "" : progressionId(blues);
+    expect(builtIn(id)).toEqual({ id, name: "", kind: "chord" });
+    expect(BUILT_IN.some((piece) => piece.id === id)).toBe(false);
+    expect(builtIn("chord-progression:G,H7")).toBeUndefined();
+    expect(nameOf(id, "")).toContain("G7 ×4 C7 ×2 G7 ×2 D7 C7 G7 D7");
+    // A long one is named by how it begins.
+    const long = readBars(Array.from({ length: 30 }, (_, i) => (i % 2 ? "Em" : "A7sus4")).join(","));
+    const name = nameOf(long === undefined ? "" : progressionId(long), "");
+    expect(name.endsWith("…")).toBe(true);
+    expect(name.length).toBeLessThan(70);
+    // An item and a goal for one are kept like any other piece.
+    const read = readRoutines({
+      routines: [{ items: [{ kind: "piece", piece: id, mode: "tempo" }], goals: [{ kind: "speed", piece: id, speed: 150 }] }],
+    }).routines[0];
+    expect(read.items[0]).toMatchObject({ kind: "piece", piece: id, mode: "tempo", choose: false });
+    expect(read.goals[0]).toMatchObject({ kind: "speed", piece: id, speed: 150 });
   });
 
   test("the chords of an item can be left to the player", () => {

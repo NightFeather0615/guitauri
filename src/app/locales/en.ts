@@ -36,6 +36,17 @@ export const en = {
   "exercise.c-major-open": "C major scale across all six strings",
   "exercise.chordCheck": "Chord check: {chord}",
   "exercise.chordCheckAs": "Chord check: {chord} ({frets})",
+  "exercise.progression": "Chords: {chords}",
+  "progression.title": "Chord progression",
+  "progression.intro":
+    "Chords to play in turn, bar by bar: a twelve-bar blues, the chords of a song. Strum each once where it begins.",
+  "progression.bars": "The chords, bar by bar",
+  "progression.how": "A comma or a space between bars, G-D for two chords in a bar, G7*4 for four bars of G7.",
+  "progression.wrong":
+    "This does not read as chords bar by bar. A bar holds one, two or four chords the app knows, and there can be 64 bars.",
+  "progression.play":
+    "Strum each chord once where the score has it and let it ring. In wait mode the score waits for the chord; in tempo mode it has to come on its beat.",
+  "progression.played": "{count} progressions played",
   "check.title": "Chord check",
   "check.intro": "Pick the strings of a chord one by one to hear that each of them rings, then strum it.",
   "check.how":

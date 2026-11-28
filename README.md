@@ -12,6 +12,8 @@ judges whether the notes of a score were played.
     into a minute.
 *   **Chord check**: pick the strings of a chord one by one to hear that each
     rings, then strum it.
+*   **Chord progression**: chords written bar by bar, such as a twelve-bar
+    blues, to play in turn while the score waits or in time.
 *   **Today**: a short plan for the day made from what was practised before,
     the minutes practised this week, and the bars that go wrong most often.
 *   **Routines**: a plan of your own instead, put together from scores, chord
@@ -227,6 +229,30 @@ first, the fret or an `x` for a string that is not played:
 string. Any fingering can be asked for that sounds notes of the chord and no
 others, on two strings at least, up to the ninth fret.
 
+## Chord progression
+
+Under *Chord progression* in the library, write chords bar by bar and press
+*Open*: `G7*4, C7*2, G7*2, D7, C7, G7, D7` is a blues in G.
+
+*   Bars are set apart by commas or spaces.
+*   A bar holds one chord, or two or four joined by hyphens, which share it
+    evenly: `G-D, Em-C`.
+*   An asterisk and a number have a bar so many times: `G7*4`.
+*   A chord can come in another fingering, written as for a chord check:
+    `G:3x0003`.
+
+What opens is a piece like any other, in four-four at 60 beats a minute:
+every chord is strummed once where it begins and left to ring. In wait mode
+the score waits for each chord; in tempo mode the chord has to come on its
+beat, at up to twice the speed. The chords are shown as diagrams above the
+score. Each chord is judged as in the other modes: every string of it has to
+sound.
+
+As a piece, a progression has an id by which a routine asks for it,
+`chord-progression:` and the bars with commas between them and no spaces:
+`chord-progression:G7*4,C7*2,G7*2,D7,C7,G7,D7`. It can have 64 bars, and
+the id 200 characters.
+
 ## Routines
 
 A routine is a list of things to practise, in order, that takes the place of
@@ -238,7 +264,8 @@ holding any of them.
 kinds:
 
 *   **Score or exercise**: a piece of the library in wait mode or in tempo
-    mode, with the speed to begin at. The check of a chord is such a piece.
+    mode, with the speed to begin at. The check of a chord is such a piece,
+    and so is a chord progression.
 *   **Chord changes**: two chords, the time to count for, and loose or strict
     judging.
 *   **Timed practice**: anything the app cannot judge, such as strumming along
@@ -403,8 +430,10 @@ The built-in exercises are those of `src/exercises.ts`: `open-strings`,
 `chord-changes`, `similar-chords`, `e-minor-pentatonic`, `a-minor-pentatonic`,
 `a-minor-pentatonic-legato` and `c-major-open`. The check of a chord is the
 piece `chord-check:` and the name of the chord, such as `chord-check:Cadd9`,
-or with a fingering after it as the section on chord checks has it. A score
-of the player's own is asked for by its file name, in `pieceName`.
+or with a fingering after it as the section on chord checks has it. A chord
+progression is the piece `chord-progression:` and its bars, as the section
+on progressions has it. A score of the player's own is asked for by its file
+name, in `pieceName`.
 
 To check a file written by hand or by a program, have the app's own reader
 go through it:
@@ -429,7 +458,8 @@ A file may come from anyone, so reading one is strict:
     the earlier formats are still read: the first had neither courses nor
     goals, the second fewer chords, the third neither checks of chords nor
     goals for a speed, the fourth neither checks in other fingerings nor
-    chords left to the player, the fifth no metre for a metronome.
+    chords left to the player, the fifth neither a metre for a metronome
+    nor progressions of chords.
 *   Nothing in a file comes ticked off: a file is a plan to follow, and what
     someone made of it stays with them.
 *   Everything read gets new ids, so an imported routine never replaces one
@@ -585,6 +615,7 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     *   `chord-changes.test.ts`: changes to and from those chords, counted
         loosely and strictly.
     *   `chord-check.test.ts`: the check of every chord, string by string.
+    *   `progression.test.ts`: chords written bar by bar, and played in turn.
     *   `app.test.ts`: settings, history, routines, the plan for the day,
         and that the catalogues fill in the same things.
     *   `electric.test.ts`: an electric guitar plugged straight in, likewise
@@ -643,6 +674,12 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     chords.
 *   A chord check catches a string that gives no note. A string that buzzes
     still gives its note and passes.
+*   Chord progressions have only been played by the synthesizer. There a
+    strum every 1.2 s is followed, also over strings that ring on. At one
+    every 0.8 s, a strum of the same chord over itself begins to go
+    unnoticed, which holds the score up in wait mode and is a miss in tempo
+    mode. A progression is four-four throughout, and a chord is strummed
+    once: a strumming pattern is not what it listens for.
 *   Counting strictly needs the attack of every strum. On synthesized strums
     it follows a change every second; at one every 0.8 s it begins to lose
     strums over the chord before.

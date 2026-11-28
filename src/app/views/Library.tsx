@@ -11,9 +11,18 @@ import {
 } from "../history";
 import { t } from "../i18n";
 import { CHORD_GROUPS, CHORDS } from "../../chords";
-import { chordCheckId, fingeringText, readChordCheck } from "../../exercises";
+import {
+  chordCheckId,
+  fingeringText,
+  type Progression,
+  progressionId,
+  readBars,
+  readChordCheck,
+  readProgression,
+} from "../../exercises";
 import { addFile, EXERCISE_PIECES, nameOf, type Piece, removeFile } from "../library";
 import { files, hrefTo, practise, practiseChanges, refreshFiles } from "../store";
+import { BarsField } from "./Progression";
 
 /** When something was last practised, in words. */
 function lastPractised(records: readonly PracticeRecord[], id: string, now: number): string {
@@ -112,6 +121,17 @@ function Drills() {
     return check === undefined ? [] : [{ id, check }];
   });
   const chord = useSignal(checked[0]?.check.chord.name ?? CHORDS[0].name);
+  // The progressions played so far, the latest first.
+  const played = [
+    ...new Set(
+      [...records]
+        .sort((a, b) => b.startedAt - a.startedAt)
+        .flatMap((record) => (readProgression(record.source) === undefined ? [] : [record.source])),
+    ),
+  ];
+  const progression = useSignal<Progression | undefined>(
+    readProgression(played[0] ?? "") ?? readBars("G*2,C*2,D*2,G*2"),
+  );
   return (
     <section class="stack" aria-labelledby="drills-title">
       <h2 id="drills-title">{t("library.drills")}</h2>
@@ -200,6 +220,53 @@ function Drills() {
         >
           {t("changes.open")}
         </button>
+      </div>
+      <div class="card stack">
+        <div class="stack" style={{ gap: "8px" }}>
+          <div style={{ fontSize: "16px", fontWeight: 700 }}>{t("progression.title")}</div>
+          <div class="small muted">{t("progression.intro")}</div>
+        </div>
+        <div class="row" style={{ alignItems: "flex-start" }}>
+          <BarsField
+            id="progression-bars"
+            progression={progression.value}
+            onChange={(next) => {
+              progression.value = next;
+            }}
+          />
+          <button
+            type="button"
+            id="open-progression"
+            class="button primary"
+            style={{ marginTop: "22px" }}
+            disabled={progression.value === undefined}
+            onClick={() => {
+              if (progression.value !== undefined) {
+                practise(progressionId(progression.value), { mode: "wait" });
+              }
+            }}
+          >
+            {t("changes.open")}
+          </button>
+        </div>
+        {played.length > 0 && (
+          <ul class="plain row" style={{ gap: "8px" }} aria-label={t("progression.played", { count: played.length })}>
+            {played.slice(0, 4).map((id) => (
+              <li key={id}>
+                <a
+                  class="chip"
+                  href={hrefTo("practice", id)}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    practise(id);
+                  }}
+                >
+                  <b>{nameOf(id, "")}</b>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </section>
   );

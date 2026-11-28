@@ -1,6 +1,6 @@
 import { useSignal } from "@preact/signals";
 import { CHORD_GROUPS, CHORDS } from "../../chords";
-import { readChordCheck } from "../../exercises";
+import { progressionId, readBars, readChordCheck, readProgression } from "../../exercises";
 import { download } from "../download";
 import { history } from "../engine";
 import { say, t } from "../i18n";
@@ -27,6 +27,7 @@ import {
 import { changeRoutine, files, hrefTo, planFrom, removeRoutine, route, routines } from "../store";
 import { itemsFromPlan, planFromRoutine, planToday } from "../today";
 import { itemName, pieceKnown, pieceName, ReferenceLink } from "./items";
+import { BarsField } from "./Progression";
 
 /** How long changes can be counted for, in seconds. */
 const DURATIONS = [30, 60, 120];
@@ -62,9 +63,12 @@ function ChordOptions({ taken }: { taken: string }) {
  * piece that is chosen but not in the library.
  */
 function PieceOptions({ chosen, missing }: { chosen: string; missing: string }) {
+  const listed = [...EXERCISE_PIECES, ...files.value, ...CHORD_PIECES].some((piece) => piece.id === chosen);
   return (
     <>
-      {!pieceKnown(chosen) && <option value={chosen}>{missing}</option>}
+      {/* What is chosen without being listed: a score that is gone, a chord
+          check in a fingering of its own, a progression of chords. */}
+      {!listed && <option value={chosen}>{pieceKnown(chosen) ? nameOf(chosen, "") : missing}</option>}
       <optgroup label={t("library.basics")}>
         {EXERCISE_PIECES.map((piece) => (
           <option key={piece.id} value={piece.id}>
@@ -276,6 +280,13 @@ function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: Rout
               <PieceOptions chosen={item.piece} missing={itemName({ ...item, title: "" })} />
             </select>
           </label>
+          {readProgression(item.piece) !== undefined && (
+            <BarsField
+              id={`${id}-bars`}
+              progression={readProgression(item.piece)}
+              onChange={(next) => onChange({ ...item, piece: progressionId(next), pieceName: "" })}
+            />
+          )}
           <div class="segmented" role="group" aria-label={t("practice.mode")}>
             <button type="button" aria-pressed={item.mode === "wait"} onClick={() => onChange({ ...item, mode: "wait" })}>
               {t("practice.waitMode")}
@@ -592,11 +603,13 @@ function Editor({ routine }: { routine: RoutineData }) {
   const save = (which: RoutineData[], called: string) =>
     download(new Blob([writePack(which)], { type: "application/json" }), packFileName(called));
   const courses = [...new Set(routines.value.routines.map((one) => one.course).filter((course) => course !== ""))];
-  const add = (kind: RoutineItem["kind"]) => {
-    const item = newItem(kind, EXERCISE_PIECES[0].id);
+  const add = (kind: RoutineItem["kind"], piece = EXERCISE_PIECES[0].id) => {
+    const item = newItem(kind, piece);
     setItems([...items, item]);
     open.value = item.id;
   };
+  // A progression begins as four chords that most players know.
+  const firstProgression = readBars("G*2,C*2,D*2,G*2");
   const move = (from: number, to: number) => {
     const next = [...items];
     next.splice(to, 0, ...next.splice(from, 1));
@@ -802,6 +815,15 @@ function Editor({ routine }: { routine: RoutineData }) {
           </button>
           <button type="button" id="add-changes" class="button" disabled={full} onClick={() => add("changes")}>
             {t("routine.addChanges")}
+          </button>
+          <button
+            type="button"
+            id="add-progression"
+            class="button"
+            disabled={full || firstProgression === undefined}
+            onClick={() => firstProgression !== undefined && add("piece", progressionId(firstProgression))}
+          >
+            {t("progression.title")}
           </button>
           <button type="button" id="add-timed" class="button" disabled={full} onClick={() => add("timed")}>
             {t("routine.addTimed")}

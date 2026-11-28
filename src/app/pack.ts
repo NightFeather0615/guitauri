@@ -14,7 +14,7 @@ import { newId, readRoutines, type Routine } from "./routine";
  * read all that a file holds: 2 brought courses and goals, 3 more chords
  * to count changes between, 4 the checks of chords and goals for a speed,
  * 5 checks in a fingering of one's own and chords left to the player, 6
- * the metre of a metronome.
+ * the metre of a metronome and progressions of chords.
  */
 export const PACK_FORMAT = "guitauri-routines/6";
 

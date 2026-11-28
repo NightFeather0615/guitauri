@@ -32,11 +32,12 @@ import {
 import type { PassRecord } from "../history";
 import { say, t } from "../i18n";
 import { CHORD_GROUPS, CHORDS } from "../../chords";
-import { type ChordCheck, chordCheckId, fingeringText, readChordCheck } from "../../exercises";
+import { type ChordCheck, chordCheckId, fingeringText, readChordCheck, readProgression } from "../../exercises";
 import { nameOf } from "../library";
 import { choice, choose, hrefTo, practise } from "../store";
 import { ChordDiagram } from "./ChordDiagram";
 import { InputChip } from "./InputChip";
+import { ProgressionCard } from "./Progression";
 import { SampleExport } from "./SampleExport";
 
 /** What a step asks for, in words: its notes, and where a single one lies. */
@@ -574,6 +575,7 @@ export function Practice() {
   const tracks = score.value?.tracks ?? [];
   const over = phase.value === "finished" || phase.value === "stopped";
   const check = opened === null ? undefined : readChordCheck(opened.id);
+  const progression = opened === null ? undefined : readProgression(opened.id);
   const shelf = opened?.kind === "file" ? "library.mine" : opened?.kind === "chord" ? "library.drills" : "library.basics";
   return (
     <div class="column">
@@ -604,6 +606,7 @@ export function Practice() {
       {inputError.value !== null && <div class="message" role="alert">{say(inputError.value)}</div>}
       {pieceError.value !== null && <div class="message" role="alert">{say(pieceError.value)}</div>}
       {check !== undefined && <CheckCard check={check} />}
+      {progression !== undefined && <ProgressionCard progression={progression} />}
       <Toolbar />
       <Sheet />
       {over ? <Results /> : <Feedback />}

@@ -1,16 +1,26 @@
 import * as alphaTab from "@coderline/alphatab";
 import { CHORDS } from "../chords";
-import { chordCheckId, chordCheckTex, EXERCISES, fingeringText, readChordCheck } from "../exercises";
+import {
+  barsText,
+  chordCheckId,
+  chordCheckTex,
+  EXERCISES,
+  fingeringText,
+  progressionTex,
+  readChordCheck,
+  readProgression,
+} from "../exercises";
 import { type MessageKey, t } from "./i18n";
 
 /**
- * Something to practise: a built-in exercise, the check of a chord, or an
- * imported score.
+ * Something to practise: a built-in exercise, the check of a chord or a
+ * progression of chords, or an imported score.
  */
 export interface Piece {
   /**
-   * An exercise id, `chordCheckId` for the check of a chord, or `file:` and
-   * a random id for an imported score.
+   * An exercise id, `chordCheckId` for the check of a chord, `progressionId`
+   * for chords to play in turn, or `file:` and a random id for an imported
+   * score.
    */
   id: string;
   /** The name of an imported score. The others are named by {@link nameOf}. */
@@ -40,15 +50,20 @@ export const BUILT_IN: Piece[] = [...EXERCISE_PIECES, ...CHORD_PIECES];
 
 /**
  * The piece with an id among what needs no importing, if there is one. The
- * check of a chord in another fingering than the usual is not listed, and
- * is a piece all the same.
+ * check of a chord in another fingering than the usual is not listed, nor
+ * is any progression of chords, and they are pieces all the same.
  */
 export function builtIn(id: string): Piece | undefined {
   return (
     BUILT_IN.find((piece) => piece.id === id) ??
-    (readChordCheck(id) === undefined ? undefined : { id, name: "", kind: "chord" })
+    (readChordCheck(id) === undefined && readProgression(id) === undefined
+      ? undefined
+      : { id, name: "", kind: "chord" })
   );
 }
+
+/** Bars of a progression that its name spells out, before it is cut short. */
+const BARS_NAMED = 48;
 
 /**
  * What something that is practised is called: a built-in exercise and the
@@ -61,6 +76,12 @@ export function nameOf(id: string, stored: string): string {
     return check.usual
       ? t("exercise.chordCheck", { chord: check.chord.name })
       : t("exercise.chordCheckAs", { chord: check.chord.name, frets: fingeringText(check.frets) });
+  }
+  const progression = readProgression(id);
+  if (progression !== undefined) {
+    const bars = barsText(progression, " ").replaceAll("*", " ×");
+    const chords = bars.length > BARS_NAMED ? `${bars.slice(0, bars.lastIndexOf(" ", BARS_NAMED))} …` : bars;
+    return t("exercise.progression", { chords });
   }
   return EXERCISES.some((exercise) => exercise.id === id) ? t(`exercise.${id}` as MessageKey) : stored;
 }
@@ -136,7 +157,13 @@ function parse(bytes: Uint8Array): alphaTab.model.Score {
 /** Reads the score of a piece. */
 export async function loadScore(id: string): Promise<alphaTab.model.Score> {
   const check = readChordCheck(id);
-  const tex = check === undefined ? EXERCISES.find((e) => e.id === id)?.tex : chordCheckTex(check.frets);
+  const progression = readProgression(id);
+  const tex =
+    check !== undefined
+      ? chordCheckTex(check.frets)
+      : progression !== undefined
+        ? progressionTex(progression)
+        : EXERCISES.find((e) => e.id === id)?.tex;
   if (tex !== undefined) {
     const importer = new alphaTab.importer.AlphaTexImporter();
     importer.initFromString(tex, new alphaTab.Settings());
