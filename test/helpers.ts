@@ -20,3 +20,11 @@ export function analyze(
     visit(analyzer.push(signal.subarray(i, i + hop)));
   }
 }
+
+/**
+ * `frame` as it would be `seconds` later. Unlike a copy, it leaves the pitch
+ * to be worked out only when it is asked for.
+ */
+export function later(frame: Frame, seconds: number): Frame {
+  return Object.create(frame, { time: { value: frame.time + seconds, enumerable: true } }) as Frame;
+}

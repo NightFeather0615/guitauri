@@ -10,6 +10,7 @@ import { midiToName } from "../src/dsp/notes";
 import { WaitModeSession } from "../src/dsp/session";
 import { TempoSession, type TimedTarget } from "../src/dsp/tempo";
 import { DEFAULT_VERIFIER_OPTIONS, type Target } from "../src/dsp/verifier";
+import { later } from "./helpers";
 import { pitchesOf, SHAPES } from "./synth";
 import { readWav, type Recording } from "./wav";
 
@@ -349,7 +350,7 @@ function replay(file: string, exercises: Target[][], from = 0, to = Infinity): W
   for (let i = first; i + hop <= last; i += hop) {
     const frame = analyzer.push(samples.subarray(i, i + hop));
     // Report times on the clock of the whole recording.
-    const timed = { ...frame, time: frame.time + first / sampleRate };
+    const timed = later(frame, first / sampleRate);
     for (const session of sessions) {
       session.push(timed);
     }
@@ -505,7 +506,7 @@ withRecordings.each(CHORDS)("$name", ({ file, sounds }) => {
       const last = Math.min(samples.length, Math.min(sound.at + 0.9, next) * sampleRate);
       for (let i = first; i + hop <= last; i += hop) {
         const frame = analyzer.push(samples.subarray(i, i + hop));
-        const timed = { ...frame, time: frame.time + first / sampleRate };
+        const timed = later(frame, first / sampleRate);
         for (const counter of counters) {
           counter.push(timed);
         }

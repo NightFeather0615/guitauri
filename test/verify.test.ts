@@ -21,6 +21,24 @@ function accepts(signal: Float32Array, target: Target): boolean {
   return accepted;
 }
 
+/**
+ * Those of the named shapes that a verifier waiting for them ever accepts
+ * `signal` as. The signal is analyzed once for all of them.
+ */
+function acceptedAmong(signal: Float32Array, names: string[]): string[] {
+  const listening = names.map((name) => {
+    const verifier = new StepVerifier(DEFAULT_VERIFIER_OPTIONS);
+    verifier.setTarget(target(name));
+    return { name, verifier, accepted: false };
+  });
+  analyze(signal, (frame) => {
+    for (const one of listening) {
+      one.accepted = one.verifier.push(frame) || one.accepted;
+    }
+  });
+  return listening.filter((one) => one.accepted).map((one) => one.name);
+}
+
 function run(signal: Float32Array, targets: Target[]): WaitModeSession {
   const session = new WaitModeSession(targets, DEFAULT_VERIFIER_OPTIONS);
   analyze(signal, (frame) => {
@@ -33,8 +51,7 @@ describe.each(CONDITIONS)("chords, $name", ({ noise, highPass }) => {
   const names = Object.keys(SHAPES);
   test.each(names)("played %s is accepted only as itself", (played) => {
     const signal = synthesize(strum(SHAPES[played], 0.1), { duration: 1.2, noise, highPass });
-    const accepted = names.filter((expected) => accepts(signal, target(expected)));
-    expect(accepted).toEqual([played]);
+    expect(acceptedAmong(signal, names)).toEqual([played]);
   });
 
   test("a chord change is followed", () => {
@@ -91,8 +108,7 @@ describe.each(CONDITIONS)("chords, $name", ({ noise, highPass }) => {
     for (const name of ["D", "Dm"]) {
       const shape = [null, 45, ...SHAPES[name].slice(2)];
       const signal = synthesize(strum(shape, 0.1), { duration: 1.2, noise, highPass });
-      const accepted = names.filter((expected) => accepts(signal, target(expected)));
-      expect(accepted).toEqual([name]);
+      expect(acceptedAmong(signal, names)).toEqual([name]);
     }
   });
 

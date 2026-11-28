@@ -14,8 +14,15 @@ export interface Frame {
   rmsDb: number;
   /** Whether a note attack starts in this hop. */
   onset: boolean;
-  /** Monophonic pitch, or null when the hop is too quiet. */
-  pitch: PitchEstimate | null;
+  /**
+   * Monophonic pitch, or null when the hop is too quiet.
+   *
+   * It is worked out when it is first asked for, because it costs several
+   * times what everything else here does and chords are judged without it.
+   * That has to be before the next hop is pushed: afterwards the samples
+   * are gone, and asking for the first time is an error.
+   */
+  readonly pitch: PitchEstimate | null;
   /**
    * Pitch class profile (index 0 is C), summing to 1, or all zeros.
    *
@@ -105,15 +112,29 @@ export class Analyzer {
     const rmsDb = 10 * Math.log10(energy / block.length + 1e-12);
 
     const onset = this.onset.process(h);
-    const pitch = rmsDb > this.options.gateDb ? this.yin.detect(h) : null;
     if (this.hops % this.options.chromaInterval === 0) {
       this.chroma.process(h, this.chromaOut);
     }
+    const hop = this.hops;
+    let pitch: PitchEstimate | null = null;
+    let known = rmsDb <= this.options.gateDb;
+    const detect = (): PitchEstimate | null => {
+      if (this.hops !== hop) {
+        throw new Error("The pitch of a frame was first asked for after the next hop");
+      }
+      return this.yin.detect(h);
+    };
     return {
       time: (this.hops * this.hopSize) / this.sampleRate,
       rmsDb,
       onset,
-      pitch,
+      get pitch() {
+        if (!known) {
+          pitch = detect();
+          known = true;
+        }
+        return pitch;
+      },
       chroma: this.chromaOut,
       peaks: this.chroma.peaks,
     };
