@@ -264,7 +264,12 @@ function planItem(item: RoutineItem, before: readonly PracticeRecord[]): Planned
     speed: 100,
     loop: false,
     item: item.id,
-    detail: item.bpm === null ? { key: "plan.timed" } : { key: "plan.timedClick", params: { bpm: item.bpm } },
+    detail:
+      item.bpm === null
+        ? { key: "plan.timed" }
+        : item.beats === 4
+          ? { key: "plan.timedClick", params: { bpm: item.bpm } }
+          : { key: "plan.timedClickIn", params: { bpm: item.bpm, beats: item.beats } },
   };
 }
 

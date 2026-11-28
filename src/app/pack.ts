@@ -13,15 +13,17 @@ import { newId, readRoutines, type Routine } from "./routine";
  * What a file says it is. The number goes up when an older app would not
  * read all that a file holds: 2 brought courses and goals, 3 more chords
  * to count changes between, 4 the checks of chords and goals for a speed,
- * 5 checks in a fingering of one's own and chords left to the player.
+ * 5 checks in a fingering of one's own and chords left to the player, 6
+ * the metre of a metronome.
  */
-export const PACK_FORMAT = "guitauri-routines/5";
+export const PACK_FORMAT = "guitauri-routines/6";
 
 const FAMILY = "guitauri-routines/";
 
 /** The formats that are read: this one and those before it, which it holds. */
 const READ = new Set([
   PACK_FORMAT,
+  "guitauri-routines/5",
   "guitauri-routines/4",
   "guitauri-routines/3",
   "guitauri-routines/2",

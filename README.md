@@ -243,8 +243,9 @@ kinds:
     judging.
 *   **Timed practice**: anything the app cannot judge, such as strumming along
     with a song or an exercise for the fretting hand. A timer runs for the
-    minutes the item is given, with a metronome if wanted, and three clicks
-    mark the end. The app does not listen; the time counts towards the day.
+    minutes the item is given, with a metronome if wanted, which marks the
+    first beat of a bar of as many beats as are set, and three clicks mark
+    the end. The app does not listen; the time counts towards the day.
     Time that is stopped within 15 s is not kept.
 
 Every item has the minutes it is given, an optional title and note, and up to
@@ -298,11 +299,11 @@ player.
 
 *Export the course* saves every routine of a course into one file.
 
-The file is plain data, marked `"format": "guitauri-routines/5"`:
+The file is plain data, marked `"format": "guitauri-routines/6"`:
 
 ```json
 {
-  "format": "guitauri-routines/5",
+  "format": "guitauri-routines/6",
   "course": "First steps",
   "routines": [
     {
@@ -360,7 +361,7 @@ The fields, all optional but those marked:
 
 | Where | Field | What it holds |
 | --- | --- | --- |
-| File | `format` | Required: `guitauri-routines/5`. |
+| File | `format` | Required: `guitauri-routines/6`. |
 | | `course` | The course of every routine that names none. |
 | | `routines` | Required: 1 to 50 routines. |
 | Routine | `name`, `course` | Up to 120 characters each. |
@@ -385,6 +386,7 @@ The fields, all optional but those marked:
 | | `seconds`, `strict` | For `changes`: 10 to 600, and the judging. |
 | | `choose` | For `changes` and chord checks: the player chooses. |
 | | `bpm` | For `timed`: a metronome at 30 to 300, or none. |
+| | `beats` | For `timed`: beats to a bar of it, 1 to 12; 4 if not given. |
 
 A reference needs a label or an address. The chords are those of
 `src/chords.ts`, named as here:
@@ -427,7 +429,7 @@ A file may come from anyone, so reading one is strict:
     the earlier formats are still read: the first had neither courses nor
     goals, the second fewer chords, the third neither checks of chords nor
     goals for a speed, the fourth neither checks in other fingerings nor
-    chords left to the player.
+    chords left to the player, the fifth no metre for a metronome.
 *   Nothing in a file comes ticked off: a file is a plan to follow, and what
     someone made of it stays with them.
 *   Everything read gets new ids, so an imported routine never replaces one

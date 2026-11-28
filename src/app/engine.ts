@@ -864,6 +864,8 @@ export interface TimedConfig {
   seconds: number;
   /** Beats a minute of the metronome, or null for none. */
   bpm: number | null;
+  /** Beats to a bar of the metronome. */
+  beats: number;
 }
 
 export type TimedPhase = "idle" | "running" | "finished" | "stopped";
@@ -906,7 +908,7 @@ export function startTimed(wanted: TimedConfig): void {
     playClick(output, ends + i * 0.2, "accent");
   }
   if (wanted.bpm !== null) {
-    startMetronome(wanted.bpm, 4);
+    startMetronome(wanted.bpm, wanted.beats);
   }
   const going: TimedGoing = {
     config: wanted,

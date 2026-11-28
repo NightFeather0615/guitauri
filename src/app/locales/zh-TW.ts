@@ -183,6 +183,7 @@ export const zhTW: Messages = {
   "plan.tempoOnce": "節拍模式 · 以 {speed}% 彈一輪",
   "plan.timed": "不判定 · 只計時",
   "plan.timedClick": "不判定 · 只計時，節拍器 {bpm} BPM",
+  "plan.timedClickIn": "不判定 · 只計時，節拍器 {bpm} BPM、每小節 {beats} 拍",
   "plan.timedPart": "已練 {minutes} 分鐘",
 
   "library.import": "匯入樂譜",
@@ -316,6 +317,7 @@ export const zhTW: Messages = {
   "timer.running": "計時中",
   "timer.stop": "先到這裡",
   "timer.metronome": "節拍器 {bpm} BPM",
+  "timer.metronomeIn": "節拍器 {bpm} BPM，每小節 {beats} 拍",
   "timer.note": "這個項目不判定，時間會算進今天的練習。",
   "timer.finished": "完成 {minutes} 分鐘",
   "timer.stopped": "練了 {time} 後停止",

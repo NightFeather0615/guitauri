@@ -46,7 +46,7 @@ export function Timer() {
   const today = history.value
     .filter((record) => record.source === timedSource(item.id) && dayOf(record.startedAt) === dayOf(now))
     .reduce((sum, record) => sum + record.seconds, 0);
-  const start = () => startTimed({ item: item.id, name, seconds: planned, bpm: item.bpm });
+  const start = () => startTimed({ item: item.id, name, seconds: planned, bpm: item.bpm, beats: item.beats });
 
   let status = t("timer.ready", { minutes: item.minutes });
   if (running) {
@@ -84,7 +84,7 @@ export function Timer() {
         {item.bpm !== null && (
           <div class="row small muted" style={{ gap: "8px" }}>
             <div class={`lamp ${running && metronomeTick.value ? "on" : ""}`} aria-hidden="true" />
-            {t("timer.metronome", { bpm: item.bpm })}
+            {t(item.beats === 4 ? "timer.metronome" : "timer.metronomeIn", { bpm: item.bpm, beats: item.beats })}
           </div>
         )}
         {running ? (

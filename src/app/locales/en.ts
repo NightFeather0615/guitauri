@@ -187,6 +187,7 @@ export const en = {
   "plan.tempoOnce": "Tempo mode · once through at {speed}%",
   "plan.timed": "Not judged · the time is kept",
   "plan.timedClick": "Not judged · the time is kept, metronome at {bpm} BPM",
+  "plan.timedClickIn": "Not judged · the time is kept, metronome at {bpm} BPM, {beats} to a bar",
   "plan.timedPart": "{minutes} min so far",
 
   "library.import": "Import score",
@@ -324,6 +325,7 @@ export const en = {
   "timer.running": "Keep going",
   "timer.stop": "Stop here",
   "timer.metronome": "Metronome at {bpm} BPM",
+  "timer.metronomeIn": "Metronome at {bpm} BPM, {beats} beats to a bar",
   "timer.note": "This is not judged. The time counts towards today.",
   "timer.finished": "{minutes} min done",
   "timer.stopped": "Stopped after {time}",

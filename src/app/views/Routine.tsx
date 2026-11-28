@@ -9,6 +9,7 @@ import { packFileName, writePack } from "../pack";
 import {
   completeUrl,
   type Goal,
+  MAX_BEATS,
   MAX_GOALS,
   MAX_ITEMS,
   MAX_LESSONS,
@@ -387,6 +388,19 @@ function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: Rout
                 max="300"
                 value={item.bpm}
                 onChange={(event) => onChange({ ...item, bpm: clamp(event.currentTarget.value, 30, 300, item.bpm ?? FIRST_BPM) })}
+              />
+            </label>
+          )}
+          {item.bpm !== null && (
+            <label class="field">
+              {t("setup.beatsPerBar")}
+              <input
+                id={`${id}-beats`}
+                type="number"
+                min="1"
+                max={MAX_BEATS}
+                value={item.beats}
+                onChange={(event) => onChange({ ...item, beats: clamp(event.currentTarget.value, 1, MAX_BEATS, item.beats) })}
               />
             </label>
           )}

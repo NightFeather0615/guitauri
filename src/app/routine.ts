@@ -85,6 +85,11 @@ export interface TimedItem extends ItemBase {
   kind: "timed";
   /** Beats a minute of the metronome that goes with it, or null for none. */
   bpm: number | null;
+  /**
+   * Beats to a bar of that metronome, the first of which is marked: 4 as a
+   * rule, 3 for a waltz, 6 for six eighths at a tempo counted in eighths.
+   */
+  beats: number;
 }
 
 export type RoutineItem = PieceItem | ChangesItem | TimedItem;
@@ -151,6 +156,8 @@ export const MAX_ROUTINES = 50;
 export const MAX_ITEMS = 40;
 export const MAX_GOALS = 40;
 export const MAX_PER_MINUTE = 200;
+/** Most beats to a bar of the metronome of a timed item. */
+export const MAX_BEATS = 12;
 /** References an item may have, and those of a routine, which names its lessons. */
 export const MAX_REFERENCES = 8;
 export const MAX_LESSONS = 24;
@@ -348,6 +355,7 @@ function readItem(value: unknown, taken: Set<string>): RoutineItem | null {
       ...base(5),
       kind: "timed",
       bpm: typeof fields.bpm === "number" ? whole(fields.bpm, 30, 300, 80) : null,
+      beats: whole(fields.beats, 1, MAX_BEATS, 4),
     };
   }
   return null;
@@ -396,7 +404,7 @@ export function newItem(kind: RoutineItem["kind"], piece: string): RoutineItem {
   if (kind === "changes") {
     return { ...base, kind, minutes: 2, chords: ["A", "D"], seconds: 60, strict: false, choose: false };
   }
-  return { ...base, kind, minutes: 5, bpm: null };
+  return { ...base, kind, minutes: 5, bpm: null, beats: 4 };
 }
 
 /**

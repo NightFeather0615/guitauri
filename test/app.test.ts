@@ -335,7 +335,7 @@ describe("routines", () => {
             strict: true,
             choose: false,
           },
-          { id: "strum", kind: "timed", title: "Strum along", minutes: 5, note: "", references: [], bpm: 90 },
+          { id: "strum", kind: "timed", title: "Strum along", minutes: 5, note: "", references: [], bpm: 90, beats: 4 },
         ],
       },
     ],
@@ -588,6 +588,31 @@ describe("routines", () => {
     expect(nameOf("chord-check:G", "")).not.toContain("320003");
   });
 
+  test("the metronome of a timed item has a metre, four to a bar unless it says otherwise", () => {
+    const items = [
+      { kind: "timed", bpm: 120, beats: 6 },
+      { kind: "timed", bpm: 90 },
+      { kind: "timed", bpm: 90, beats: 100 },
+      { kind: "timed", bpm: 90, beats: "six" },
+      { kind: "timed", beats: 3 },
+    ];
+    const read = readRoutines({ routines: [{ items }] }).routines[0];
+    expect(read.items).toMatchObject([
+      { bpm: 120, beats: 6 },
+      { bpm: 90, beats: 4 },
+      { bpm: 90, beats: 12 },
+      { bpm: 90, beats: 4 },
+      { bpm: null, beats: 3 },
+    ]);
+    expect(planFromRoutine(read, [], noon(28)).map((entry) => entry.detail)).toEqual([
+      { key: "plan.timedClickIn", params: { bpm: 120, beats: 6 } },
+      { key: "plan.timedClick", params: { bpm: 90 } },
+      { key: "plan.timedClickIn", params: { bpm: 90, beats: 12 } },
+      { key: "plan.timedClick", params: { bpm: 90 } },
+      { key: "plan.timed" },
+    ]);
+  });
+
   test("the chords of an item can be left to the player", () => {
     const items = [
       { kind: "changes", chords: ["A", "Dm"], choose: true },
@@ -701,7 +726,7 @@ describe("routines as files", () => {
         loop: false,
         choose: false,
       },
-      { id: "strum", kind: "timed", title: "Strum along", minutes: 5, note: "", references: [], bpm: null },
+      { id: "strum", kind: "timed", title: "Strum along", minutes: 5, note: "", references: [], bpm: null, beats: 4 },
     ],
   };
 
@@ -740,7 +765,7 @@ describe("routines as files", () => {
   test("files of the earlier formats are still read", () => {
     const read = readPack(JSON.stringify({ format: "guitauri-routines/1", routines: [{ name: "Old", items: [{ kind: "timed" }] }] }));
     expect("error" in read ? null : read.routines[0]).toMatchObject({ name: "Old", course: "", goals: [] });
-    for (const format of ["guitauri-routines/2", "guitauri-routines/3", "guitauri-routines/4"]) {
+    for (const format of ["guitauri-routines/2", "guitauri-routines/3", "guitauri-routines/4", "guitauri-routines/5"]) {
       const earlier = readPack(JSON.stringify({ format, routines: [song] }));
       expect("error" in earlier ? null : earlier.routines[0]).toMatchObject({ name: "Week two", course: "First steps" });
     }
@@ -765,7 +790,7 @@ describe("routines as files", () => {
     expect(readPack("null")).toEqual({ error: "notPack" });
     expect(readPack(JSON.stringify({ routines: [song] }))).toEqual({ error: "notPack" });
     expect(readPack(JSON.stringify({ format: "someone-else/1", routines: [song] }))).toEqual({ error: "notPack" });
-    expect(readPack(JSON.stringify({ format: "guitauri-routines/6", routines: [song] }))).toEqual({ error: "newer" });
+    expect(readPack(JSON.stringify({ format: "guitauri-routines/7", routines: [song] }))).toEqual({ error: "newer" });
     expect(readPack(JSON.stringify({ format: PACK_FORMAT, routines: [] }))).toEqual({ error: "empty" });
     expect(readPack(JSON.stringify({ format: PACK_FORMAT }))).toEqual({ error: "empty" });
     expect(readPack(" ".repeat(MAX_PACK_SIZE + 1))).toEqual({ error: "tooLarge" });
@@ -796,7 +821,7 @@ describe("routines as files", () => {
     expect(Object.keys(routine).sort()).toEqual(["course", "goals", "id", "items", "name", "references"]);
     expect(routine.references).toEqual([]);
     expect(routine.items).toHaveLength(1);
-    expect(Object.keys(routine.items[0]).sort()).toEqual(["bpm", "id", "kind", "minutes", "note", "references", "title"]);
+    expect(Object.keys(routine.items[0]).sort()).toEqual(["beats", "bpm", "id", "kind", "minutes", "note", "references", "title"]);
     expect(routine.items[0]).toMatchObject({ minutes: 120, bpm: 30 });
     // Markup is kept as the text it is; the screens show text as text.
     expect(routine.name).toBe("<img src=x onerror=alert(1)>");
