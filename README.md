@@ -214,9 +214,18 @@ it, four times over. In wait mode each string has to be heard before the
 next is asked for, so a string that a finger mutes holds the check up until
 the finger is moved. The chord is shown as a diagram above the score.
 
-Every chord that changes can be counted between can be checked, as it is
-usually fingered. As a piece, a check has an id, `chord-check:` and the name
-of the chord, by which a routine asks for it.
+Every chord that changes can be counted between can be checked. The card
+above the score changes to another chord, and for a chord that is listed
+with more than one fingering, such as G without its fifth string, to
+another fingering.
+
+As a piece, a check has an id by which a routine asks for it: `chord-check:`
+and the name of the chord. For another fingering than the usual one, a colon
+and the fingering follow, a character for each string from the sixth to the
+first, the fret or an `x` for a string that is not played:
+`chord-check:G:3x0003`, or `chord-check:A:x0222x` for A without its first
+string. Any fingering can be asked for that sounds notes of the chord and no
+others, on two strings at least, up to the ninth fret.
 
 ## Routines
 
@@ -284,11 +293,11 @@ player.
 
 *Export the course* saves every routine of a course into one file.
 
-The file is plain data, marked `"format": "guitauri-routines/4"`:
+The file is plain data, marked `"format": "guitauri-routines/5"`:
 
 ```json
 {
-  "format": "guitauri-routines/4",
+  "format": "guitauri-routines/5",
   "course": "First steps",
   "routines": [
     {
@@ -339,7 +348,7 @@ The fields, all optional but those marked:
 
 | Where | Field | What it holds |
 | --- | --- | --- |
-| File | `format` | Required: `guitauri-routines/4`. |
+| File | `format` | Required: `guitauri-routines/5`. |
 | | `course` | The course of every routine that names none. |
 | | `routines` | Required: 1 to 50 routines. |
 | Routine | `name`, `course` | Up to 120 characters each. |
@@ -378,8 +387,9 @@ The built-in exercises are those of `src/exercises.ts`: `open-strings`,
 `c-major-scale`, `low-chromatic`, `repeated-notes`, `legato`, `open-chords`,
 `chord-changes`, `similar-chords`, `e-minor-pentatonic`, `a-minor-pentatonic`,
 `a-minor-pentatonic-legato` and `c-major-open`. The check of a chord is the
-piece `chord-check:` and the name of the chord, such as `chord-check:Cadd9`.
-A score of the player's own is asked for by its file name, in `pieceName`.
+piece `chord-check:` and the name of the chord, such as `chord-check:Cadd9`,
+or with a fingering after it as the section on chord checks has it. A score
+of the player's own is asked for by its file name, in `pieceName`.
 
 To check a file written by hand or by a program, have the app's own reader
 go through it:
@@ -403,7 +413,7 @@ A file may come from anyone, so reading one is strict:
     with a later format is turned away with the advice to update. Files of
     the earlier formats are still read: the first had neither courses nor
     goals, the second fewer chords, the third neither checks of chords nor
-    goals for a speed.
+    goals for a speed, the fourth no checks in other fingerings.
 *   Nothing in a file comes ticked off: a file is a plan to follow, and what
     someone made of it stays with them.
 *   Everything read gets new ids, so an imported routine never replaces one

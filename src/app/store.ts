@@ -3,7 +3,7 @@ import { batch, signal } from "@preact/signals";
 import { findChord } from "../chords";
 import { bars, endChanges, endPractice, endTimed, history, openPiece, piece } from "./engine";
 import { changesPairs } from "./history";
-import { BUILT_IN, listFiles, type Piece } from "./library";
+import { BUILT_IN, builtIn, listFiles, type Piece } from "./library";
 import {
   loadRoutines,
   MAX_ROUTINES,
@@ -84,7 +84,7 @@ export function choose(patch: Partial<Choice>): void {
 }
 
 function findPiece(id: string): Piece {
-  return [...BUILT_IN, ...files.value].find((one) => one.id === id) ?? BUILT_IN[0];
+  return builtIn(id) ?? files.value.find((one) => one.id === id) ?? BUILT_IN[0];
 }
 
 /** What a piece is to be set up with once it is open. */

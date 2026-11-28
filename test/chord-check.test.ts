@@ -1,17 +1,22 @@
 /** The check of a chord: its strings picked one by one, then strummed. */
 import * as alphaTab from "@coderline/alphatab";
 import { describe, expect, test } from "vitest";
-import { CHORDS, pitchesOf } from "../src/chords";
+import { CHORDS, type Fingering, pitchesOf } from "../src/chords";
 import { WaitModeSession } from "../src/dsp/session";
 import { DEFAULT_VERIFIER_OPTIONS } from "../src/dsp/verifier";
-import { chordCheckTex } from "../src/exercises";
+import { chordCheckTex, readChordCheck } from "../src/exercises";
 import { extractSteps, type Step } from "../src/score";
 import { analyze, chordNamed, CONDITIONS, shapeOf } from "./helpers";
 import { strum, type SynthNote, synthesize } from "./synth";
 
+/** The fingering to check: of a chord as it is usually fingered, or of the check with an id. */
+function fretsOf(name: string): Fingering {
+  return readChordCheck(name)?.frets ?? chordNamed(name).frets;
+}
+
 function stepsOf(name: string): Step[] {
   const importer = new alphaTab.importer.AlphaTexImporter();
-  importer.initFromString(chordCheckTex(chordNamed(name).frets), new alphaTab.Settings());
+  importer.initFromString(chordCheckTex(fretsOf(name)), new alphaTab.Settings());
   return extractSteps(importer.readScore(), 0);
 }
 
@@ -37,8 +42,7 @@ describe.each(CONDITIONS)("a chord check, played, $name", ({ noise, highPass }) 
    * strummed. `spoil` changes what is picked.
    */
   const play = (name: string, spoil: (notes: SynthNote[]) => SynthNote[] = (notes) => notes) => {
-    const frets = chordNamed(name).frets;
-    const shape = shapeOf(frets);
+    const shape = shapeOf(fretsOf(name));
     const picked: SynthNote[] = shape.flatMap((midi, i) => (midi === null ? [] : [{ midi, start: 0, string: 6 - i }]));
     picked.forEach((note, i) => {
       note.start = 0.2 + i * GAP;
@@ -51,7 +55,7 @@ describe.each(CONDITIONS)("a chord check, played, $name", ({ noise, highPass }) 
     analyze(signal, (frame) => {
       session.push(frame);
     });
-    return { session, steps, starts: [...picked.map((note) => note.start), strummed] };
+    return { session, steps, signal, starts: [...picked.map((note) => note.start), strummed] };
   };
 
   test.each(CHORDS.map((chord) => chord.name))("%s is followed string by string and as a whole", (name) => {
@@ -61,6 +65,26 @@ describe.each(CONDITIONS)("a chord check, played, $name", ({ noise, highPass }) 
       expect(result.acceptedAt - starts[i], `step ${i}`).toBeGreaterThan(0);
       expect(result.acceptedAt - starts[i], `step ${i}`).toBeLessThan(0.35);
     });
+  });
+
+  test("a check in another fingering asks for the strings of that fingering", () => {
+    // G without its fifth string, and A without its first.
+    for (const [id, strings] of [
+      ["chord-check:G:3x0003", [6, 4, 3, 2, 1]],
+      ["chord-check:A:x0222x", [5, 4, 3, 2]],
+    ] as const) {
+      const { session, steps } = play(id);
+      expect(steps.slice(0, -1).map((step) => step.position?.string)).toEqual(strings);
+      expect(session.results.length, id).toBe(steps.length);
+    }
+    // As it is usually fingered, G waits for the fifth string that was left out.
+    const usual = stepsOf("G").slice(0, 7);
+    const played = play("chord-check:G:3x0003");
+    const session = new WaitModeSession(usual, DEFAULT_VERIFIER_OPTIONS);
+    analyze(played.signal, (frame) => {
+      session.push(frame);
+    });
+    expect(session.results.length).toBe(1);
   });
 
   test("a string that only thuds holds the check up", () => {

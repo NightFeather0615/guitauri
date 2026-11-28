@@ -31,8 +31,10 @@ import {
 } from "../engine";
 import type { PassRecord } from "../history";
 import { say, t } from "../i18n";
-import { checkedChord, nameOf } from "../library";
-import { choice, choose, hrefTo } from "../store";
+import { CHORD_GROUPS, CHORDS } from "../../chords";
+import { type ChordCheck, chordCheckId, fingeringText, readChordCheck } from "../../exercises";
+import { nameOf } from "../library";
+import { choice, choose, hrefTo, practise } from "../store";
 import { ChordDiagram } from "./ChordDiagram";
 import { InputChip } from "./InputChip";
 import { SampleExport } from "./SampleExport";
@@ -504,11 +506,74 @@ function Results() {
   );
 }
 
+/**
+ * The chord that is checked, as a diagram, with what to do, and the ways to
+ * change to another chord or to another fingering of this one.
+ */
+function CheckCard({ check }: { check: ChordCheck }) {
+  const busy = phase.value === "countIn" || phase.value === "playing";
+  const open = (id: string) => practise(id, { mode: choice.value.mode });
+  // The fingerings the chord is listed with, and the one that is open if it
+  // is none of them.
+  const listed = [check.chord.frets, ...(check.chord.also ?? [])].map(fingeringText);
+  const shown = fingeringText(check.frets);
+  const fingerings = listed.includes(shown) ? listed : [...listed, shown];
+  return (
+    <section class="card row chord-check" aria-label={check.chord.name}>
+      <ChordDiagram chord={{ ...check.chord, frets: check.frets }} />
+      <div class="grow stack" style={{ gap: "12px", flexBasis: "240px" }}>
+        <p>{t("check.how")}</p>
+        <div class="row">
+          <label class="field">
+            {t("check.chord")}
+            <select
+              id="check-switch"
+              value={check.chord.name}
+              disabled={busy}
+              onChange={(event) => open(chordCheckId(event.currentTarget.value))}
+            >
+              {CHORD_GROUPS.map((group) => (
+                <optgroup key={group} label={t(`chords.${group}`)}>
+                  {CHORDS.filter((one) => one.group === group).map((one) => (
+                    <option key={one.name} value={one.name}>
+                      {one.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          {fingerings.length > 1 && (
+            <div class="row" style={{ gap: "8px" }}>
+              <span class="small muted">{t("check.fingering")}</span>
+              <div class="segmented" role="group" aria-label={t("check.fingering")}>
+                {fingerings.map((frets, i) => (
+                  <button
+                    key={frets}
+                    type="button"
+                    class="num"
+                    id={`check-fingering-${frets}`}
+                    aria-pressed={frets === shown}
+                    disabled={busy}
+                    onClick={() => open(`${chordCheckId(check.chord.name)}${i === 0 ? "" : `:${frets}`}`)}
+                  >
+                    {frets}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function Practice() {
   const opened = piece.value;
   const tracks = score.value?.tracks ?? [];
   const over = phase.value === "finished" || phase.value === "stopped";
-  const chord = opened === null ? undefined : checkedChord(opened.id);
+  const check = opened === null ? undefined : readChordCheck(opened.id);
   const shelf = opened?.kind === "file" ? "library.mine" : opened?.kind === "chord" ? "library.drills" : "library.basics";
   return (
     <div class="column">
@@ -538,12 +603,7 @@ export function Practice() {
       </header>
       {inputError.value !== null && <div class="message" role="alert">{say(inputError.value)}</div>}
       {pieceError.value !== null && <div class="message" role="alert">{say(pieceError.value)}</div>}
-      {chord !== undefined && (
-        <section class="card row chord-check" aria-label={chord.name}>
-          <ChordDiagram chord={chord} />
-          <p class="grow">{t("check.how")}</p>
-        </section>
-      )}
+      {check !== undefined && <CheckCard check={check} />}
       <Toolbar />
       <Sheet />
       {over ? <Results /> : <Feedback />}

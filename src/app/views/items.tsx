@@ -2,12 +2,12 @@
 import type { ComponentChildren } from "preact";
 import { isDesktopApp } from "../../update";
 import { t } from "../i18n";
-import { BUILT_IN, nameOf, type Piece } from "../library";
+import { builtIn, nameOf, type Piece } from "../library";
 import type { Reference, RoutineItem } from "../routine";
 import { files } from "../store";
 
 function findPiece(id: string): Piece | undefined {
-  return [...BUILT_IN, ...files.value].find((piece) => piece.id === id);
+  return builtIn(id) ?? files.value.find((piece) => piece.id === id);
 }
 
 /** Whether a piece is in the library, and so can be opened. */

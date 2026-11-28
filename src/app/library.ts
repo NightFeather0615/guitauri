@@ -1,6 +1,6 @@
 import * as alphaTab from "@coderline/alphatab";
-import { type Chord, CHORDS, findChord } from "../chords";
-import { chordCheckTex, EXERCISES } from "../exercises";
+import { CHORDS } from "../chords";
+import { chordCheckId, chordCheckTex, EXERCISES, fingeringText, readChordCheck } from "../exercises";
 import { type MessageKey, t } from "./i18n";
 
 /**
@@ -9,8 +9,8 @@ import { type MessageKey, t } from "./i18n";
  */
 export interface Piece {
   /**
-   * An exercise id, {@link chordCheckId} for the check of a chord, or
-   * `file:` and a random id for an imported score.
+   * An exercise id, `chordCheckId` for the check of a chord, or `file:` and
+   * a random id for an imported score.
    */
   id: string;
   /** The name of an imported score. The others are named by {@link nameOf}. */
@@ -24,29 +24,31 @@ export const EXERCISE_PIECES: Piece[] = EXERCISES.map((exercise) => ({
   kind: "exercise",
 }));
 
-const CHORD_CHECK = "chord-check:";
-
 /**
- * Names the check of a chord: its strings picked one by one, then the chord
- * strummed. It is a piece like any other, made from the chord's fingering.
+ * The checks of the chords as they are usually fingered. A check is a piece
+ * like any other, made from a fingering: its strings picked one by one, then
+ * the chord strummed.
  */
-export function chordCheckId(chord: string): string {
-  return `${CHORD_CHECK}${chord}`;
-}
-
-/** The chord that a piece is the check of, if it is one. */
-export function checkedChord(id: string): Chord | undefined {
-  return id.startsWith(CHORD_CHECK) ? findChord(id.slice(CHORD_CHECK.length)) : undefined;
-}
-
 export const CHORD_PIECES: Piece[] = CHORDS.map((chord) => ({
   id: chordCheckId(chord.name),
   name: "",
   kind: "chord",
 }));
 
-/** Everything that can be practised without importing anything. */
+/** What is listed of all that can be practised without importing anything. */
 export const BUILT_IN: Piece[] = [...EXERCISE_PIECES, ...CHORD_PIECES];
+
+/**
+ * The piece with an id among what needs no importing, if there is one. The
+ * check of a chord in another fingering than the usual is not listed, and
+ * is a piece all the same.
+ */
+export function builtIn(id: string): Piece | undefined {
+  return (
+    BUILT_IN.find((piece) => piece.id === id) ??
+    (readChordCheck(id) === undefined ? undefined : { id, name: "", kind: "chord" })
+  );
+}
 
 /**
  * What something that is practised is called: a built-in exercise and the
@@ -54,9 +56,11 @@ export const BUILT_IN: Piece[] = [...EXERCISE_PIECES, ...CHORD_PIECES];
  * name it was stored under.
  */
 export function nameOf(id: string, stored: string): string {
-  const chord = checkedChord(id);
-  if (chord !== undefined) {
-    return t("exercise.chordCheck", { chord: chord.name });
+  const check = readChordCheck(id);
+  if (check !== undefined) {
+    return check.usual
+      ? t("exercise.chordCheck", { chord: check.chord.name })
+      : t("exercise.chordCheckAs", { chord: check.chord.name, frets: fingeringText(check.frets) });
   }
   return EXERCISES.some((exercise) => exercise.id === id) ? t(`exercise.${id}` as MessageKey) : stored;
 }
@@ -131,8 +135,8 @@ function parse(bytes: Uint8Array): alphaTab.model.Score {
 
 /** Reads the score of a piece. */
 export async function loadScore(id: string): Promise<alphaTab.model.Score> {
-  const chord = checkedChord(id);
-  const tex = chord === undefined ? EXERCISES.find((e) => e.id === id)?.tex : chordCheckTex(chord.frets);
+  const check = readChordCheck(id);
+  const tex = check === undefined ? EXERCISES.find((e) => e.id === id)?.tex : chordCheckTex(check.frets);
   if (tex !== undefined) {
     const importer = new alphaTab.importer.AlphaTexImporter();
     importer.initFromString(tex, new alphaTab.Settings());

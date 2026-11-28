@@ -11,7 +11,8 @@ import {
 } from "../history";
 import { t } from "../i18n";
 import { CHORD_GROUPS, CHORDS } from "../../chords";
-import { addFile, chordCheckId, checkedChord, EXERCISE_PIECES, nameOf, type Piece, removeFile } from "../library";
+import { chordCheckId, fingeringText, readChordCheck } from "../../exercises";
+import { addFile, EXERCISE_PIECES, nameOf, type Piece, removeFile } from "../library";
 import { files, hrefTo, practise, practiseChanges, refreshFiles } from "../store";
 
 /** When something was last practised, in words. */
@@ -99,15 +100,18 @@ function Table({ pieces, removable }: { pieces: Piece[]; removable: boolean }) {
 function Drills() {
   const records = history.value;
   const pairs = changesPairs(records);
-  // The chords checked so far, the latest first.
+  // The checks done so far, the latest first.
   const checked = [
     ...new Set(
       [...records]
         .sort((a, b) => b.startedAt - a.startedAt)
-        .flatMap((record) => checkedChord(record.source)?.name ?? []),
+        .flatMap((record) => (readChordCheck(record.source) === undefined ? [] : [record.source])),
     ),
-  ];
-  const chord = useSignal(checked[0] ?? CHORDS[0].name);
+  ].flatMap((id) => {
+    const check = readChordCheck(id);
+    return check === undefined ? [] : [{ id, check }];
+  });
+  const chord = useSignal(checked[0]?.check.chord.name ?? CHORDS[0].name);
   return (
     <section class="stack" aria-labelledby="drills-title">
       <h2 id="drills-title">{t("library.drills")}</h2>
@@ -150,17 +154,18 @@ function Drills() {
           <div class="small muted">{t("check.intro")}</div>
           {checked.length > 0 && (
             <ul class="plain row" style={{ gap: "8px" }} aria-label={t("check.checked", { count: checked.length })}>
-              {checked.slice(0, 8).map((name) => (
-                <li key={name}>
+              {checked.slice(0, 8).map(({ id, check }) => (
+                <li key={id}>
                   <a
                     class="chip"
-                    href={hrefTo("practice", chordCheckId(name))}
+                    href={hrefTo("practice", id)}
                     onClick={(event) => {
                       event.preventDefault();
-                      practise(chordCheckId(name), { mode: "wait" });
+                      practise(id, { mode: "wait" });
                     }}
                   >
-                    <b>{name}</b>
+                    <b>{check.chord.name}</b>
+                    {!check.usual && <span class="num muted">{fingeringText(check.frets)}</span>}
                   </a>
                 </li>
               ))}

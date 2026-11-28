@@ -17,7 +17,7 @@ import {
   weekMinutes,
 } from "../src/app/history";
 import { type Language, resolveLocale, translate } from "../src/app/i18n";
-import { BUILT_IN, checkedChord, chordCheckId } from "../src/app/library";
+import { BUILT_IN, builtIn, nameOf } from "../src/app/library";
 import { en } from "../src/app/locales/en";
 import { zhTW } from "../src/app/locales/zh-TW";
 import { MAX_PACK_SIZE, PACK_FORMAT, packFileName, readPack, writePack } from "../src/app/pack";
@@ -46,7 +46,7 @@ import {
   planToday,
 } from "../src/app/today";
 import { CHORDS, findChord } from "../src/chords";
-import { EXERCISES } from "../src/exercises";
+import { chordCheckId, EXERCISES, readChordCheck } from "../src/exercises";
 import { DEFAULT_VERIFIER_OPTIONS } from "../src/dsp/verifier";
 
 /** Noon on a day of November 2026; the 28th is a Saturday. */
@@ -565,11 +565,31 @@ describe("routines", () => {
     expect(linked.routines[0].goals[1]).toBe(waiting.goals[1]);
   });
 
+  test("a chord can be checked in any fingering of it", () => {
+    // G without its fifth string, which one way of playing it leaves out.
+    const id = chordCheckId("G", [3, null, 0, 0, 0, 3]);
+    expect(id).toBe("chord-check:G:3x0003");
+    expect(readChordCheck(id)).toMatchObject({ chord: { name: "G" }, frets: [3, null, 0, 0, 0, 3], usual: false });
+    // A without its first string, which is no fingering the table lists.
+    expect(readChordCheck("chord-check:A:x0222x")).toMatchObject({ frets: [null, 0, 2, 2, 2, null], usual: false });
+    expect(readChordCheck("chord-check:G:320003")).toMatchObject({ usual: true });
+    // Not a fingering of the chord: a note that is not in it, one string, something else.
+    for (const wrong of ["chord-check:G:3x0000", "chord-check:G:3xxxxx", "chord-check:G:3x003", "chord-check:G:3x0003:x", "chord-check:G:"]) {
+      expect(readChordCheck(wrong), wrong).toBeUndefined();
+    }
+    // It is a piece without being listed, named with its fingering.
+    expect(builtIn(id)).toEqual({ id, name: "", kind: "chord" });
+    expect(BUILT_IN.some((piece) => piece.id === id)).toBe(false);
+    expect(builtIn("chord-check:G:3x0000")).toBeUndefined();
+    expect(nameOf(id, "")).toContain("3x0003");
+    expect(nameOf("chord-check:G", "")).not.toContain("320003");
+  });
+
   test("the check of a chord is a piece, named after the chord", () => {
     expect(chordCheckId("Cadd9")).toBe("chord-check:Cadd9");
-    expect(checkedChord("chord-check:D/F#")?.name).toBe("D/F#");
-    expect(checkedChord("chord-check:H7")).toBeUndefined();
-    expect(checkedChord("c-major-scale")).toBeUndefined();
+    expect(readChordCheck("chord-check:D/F#")).toMatchObject({ chord: { name: "D/F#" }, usual: true });
+    expect(readChordCheck("chord-check:H7")).toBeUndefined();
+    expect(readChordCheck("c-major-scale")).toBeUndefined();
     expect(BUILT_IN.map((piece) => piece.id)).toEqual([
       ...EXERCISES.map((exercise) => exercise.id),
       ...CHORDS.map((chord) => `chord-check:${chord.name}`),
@@ -690,7 +710,7 @@ describe("routines as files", () => {
   test("files of the earlier formats are still read", () => {
     const read = readPack(JSON.stringify({ format: "guitauri-routines/1", routines: [{ name: "Old", items: [{ kind: "timed" }] }] }));
     expect("error" in read ? null : read.routines[0]).toMatchObject({ name: "Old", course: "", goals: [] });
-    for (const format of ["guitauri-routines/2", "guitauri-routines/3"]) {
+    for (const format of ["guitauri-routines/2", "guitauri-routines/3", "guitauri-routines/4"]) {
       const earlier = readPack(JSON.stringify({ format, routines: [song] }));
       expect("error" in earlier ? null : earlier.routines[0]).toMatchObject({ name: "Week two", course: "First steps" });
     }
@@ -715,7 +735,7 @@ describe("routines as files", () => {
     expect(readPack("null")).toEqual({ error: "notPack" });
     expect(readPack(JSON.stringify({ routines: [song] }))).toEqual({ error: "notPack" });
     expect(readPack(JSON.stringify({ format: "someone-else/1", routines: [song] }))).toEqual({ error: "notPack" });
-    expect(readPack(JSON.stringify({ format: "guitauri-routines/5", routines: [song] }))).toEqual({ error: "newer" });
+    expect(readPack(JSON.stringify({ format: "guitauri-routines/6", routines: [song] }))).toEqual({ error: "newer" });
     expect(readPack(JSON.stringify({ format: PACK_FORMAT, routines: [] }))).toEqual({ error: "empty" });
     expect(readPack(JSON.stringify({ format: PACK_FORMAT }))).toEqual({ error: "empty" });
     expect(readPack(" ".repeat(MAX_PACK_SIZE + 1))).toEqual({ error: "tooLarge" });

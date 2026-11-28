@@ -33,11 +33,13 @@ export const zhTW: Messages = {
   "exercise.a-minor-pentatonic-legato": "A 小調五聲音階（搥弦與勾弦）",
   "exercise.c-major-open": "C 大調音階（六條弦）",
   "exercise.chordCheck": "和弦檢查：{chord}",
+  "exercise.chordCheckAs": "和弦檢查：{chord}（{frets}）",
   "check.title": "和弦檢查",
   "check.intro": "把和弦的每條弦逐一撥響，確認每條都有聲音，再整個刷一次。",
   "check.how":
     "按住和弦，從最低的弦開始一條一條撥。沒有發出音的弦不算：調整手指後再撥一次。最後整個和弦刷一次。",
   "check.chord": "要檢查的和弦",
+  "check.fingering": "按法",
   "check.checked": "檢查過 {count} 個和弦",
 
   "input.needsSecure": "這個頁面需要在 localhost 或 HTTPS 下開啟才能使用麥克風。",

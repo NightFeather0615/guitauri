@@ -1,4 +1,4 @@
-import type { Fingering } from "./chords";
+import { type Chord, chordVoicings, type Fingering, findChord, pitchesOf } from "./chords";
 
 /** A built-in exercise, written in alphaTex. */
 export interface Exercise {
@@ -83,6 +83,69 @@ export const EXERCISES: Exercise[] = [
 :4 3.5 0.4 2.4 3.4 | 0.3 2.3 0.2 1.2 | 3.2 0.1 1.1 3.1 | 1.1 0.1 3.2 1.2 | 0.2 2.3 0.3 3.4 | 2.4 0.4 3.5 2.5 | 0.5 3.6 1.6 0.6 | 1.6 3.6 0.5 2.5 | :1 3.5`,
   },
 ];
+
+/** A chord to check, in one way of fingering it. */
+export interface ChordCheck {
+  chord: Chord;
+  frets: Fingering;
+  /** Whether that is the usual way to finger the chord. */
+  usual: boolean;
+}
+
+const CHORD_CHECK = "chord-check:";
+
+/**
+ * A fingering as it is written in an id: a character for each string from
+ * the sixth to the first, the fret or an x for a string that is not played.
+ */
+export function fingeringText(frets: Fingering): string {
+  return frets.map((fret) => (fret === null ? "x" : String(fret))).join("");
+}
+
+function readFingering(written: string): Fingering | null {
+  return /^[x0-9]{6}$/.test(written) ? [...written].map((one) => (one === "x" ? null : Number(one))) : null;
+}
+
+/**
+ * Names the check of a chord as a piece: `chord-check:` and the name of the
+ * chord, for the usual fingering, or with a colon and another fingering
+ * after it, such as `chord-check:G:3x0003`.
+ */
+export function chordCheckId(chord: string, frets?: Fingering): string {
+  return `${CHORD_CHECK}${chord}${frets === undefined ? "" : `:${fingeringText(frets)}`}`;
+}
+
+/**
+ * The chord and fingering that a piece is the check of, if it is one.
+ *
+ * Any fingering of the chord can be asked for, not only those the table
+ * lists: one that sounds notes of the chord and no others, on two strings
+ * at least. So a check can leave a string out that a way of playing the
+ * chord mutes.
+ */
+export function readChordCheck(id: string): ChordCheck | undefined {
+  if (!id.startsWith(CHORD_CHECK)) {
+    return undefined;
+  }
+  const [name, written, ...more] = id.slice(CHORD_CHECK.length).split(":");
+  const chord = findChord(name);
+  if (chord === undefined || more.length > 0) {
+    return undefined;
+  }
+  if (written === undefined) {
+    return { chord, frets: chord.frets, usual: true };
+  }
+  const frets = readFingering(written);
+  if (frets === null) {
+    return undefined;
+  }
+  const own = new Set(chordVoicings(chord).flatMap((pitches) => pitches.map((pitch) => pitch % 12)));
+  const pitches = pitchesOf(frets);
+  if (pitches.length < 2 || pitches.some((pitch) => !own.has(pitch % 12))) {
+    return undefined;
+  }
+  return { chord, frets, usual: fingeringText(frets) === fingeringText(chord.frets) };
+}
 
 /** Times a chord is gone through when it is checked. */
 const CHECK_ROUNDS = 4;
