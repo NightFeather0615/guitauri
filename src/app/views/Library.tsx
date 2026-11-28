@@ -10,7 +10,8 @@ import {
   type PracticeRecord,
 } from "../history";
 import { t } from "../i18n";
-import { addFile, EXERCISE_PIECES, nameOf, type Piece, removeFile } from "../library";
+import { CHORD_GROUPS, CHORDS } from "../../chords";
+import { addFile, chordCheckId, checkedChord, EXERCISE_PIECES, nameOf, type Piece, removeFile } from "../library";
 import { files, hrefTo, practise, practiseChanges, refreshFiles } from "../store";
 
 /** When something was last practised, in words. */
@@ -98,6 +99,15 @@ function Table({ pieces, removable }: { pieces: Piece[]; removable: boolean }) {
 function Drills() {
   const records = history.value;
   const pairs = changesPairs(records);
+  // The chords checked so far, the latest first.
+  const checked = [
+    ...new Set(
+      [...records]
+        .sort((a, b) => b.startedAt - a.startedAt)
+        .flatMap((record) => checkedChord(record.source)?.name ?? []),
+    ),
+  ];
+  const chord = useSignal(checked[0] ?? CHORDS[0].name);
   return (
     <section class="stack" aria-labelledby="drills-title">
       <h2 id="drills-title">{t("library.drills")}</h2>
@@ -133,6 +143,58 @@ function Drills() {
         <a id="open-changes" class="button primary" href={hrefTo("changes")}>
           {t("changes.open")}
         </a>
+      </div>
+      <div class="card row" style={{ alignItems: "flex-start" }}>
+        <div class="grow stack" style={{ gap: "8px" }}>
+          <div style={{ fontSize: "16px", fontWeight: 700 }}>{t("check.title")}</div>
+          <div class="small muted">{t("check.intro")}</div>
+          {checked.length > 0 && (
+            <ul class="plain row" style={{ gap: "8px" }} aria-label={t("check.checked", { count: checked.length })}>
+              {checked.slice(0, 8).map((name) => (
+                <li key={name}>
+                  <a
+                    class="chip"
+                    href={hrefTo("practice", chordCheckId(name))}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      practise(chordCheckId(name), { mode: "wait" });
+                    }}
+                  >
+                    <b>{name}</b>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <label class="field">
+          <span class="sr-only">{t("check.chord")}</span>
+          <select
+            id="check-chord"
+            value={chord.value}
+            onChange={(event) => {
+              chord.value = event.currentTarget.value;
+            }}
+          >
+            {CHORD_GROUPS.map((group) => (
+              <optgroup key={group} label={t(`chords.${group}`)}>
+                {CHORDS.filter((one) => one.group === group).map((one) => (
+                  <option key={one.name} value={one.name}>
+                    {one.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          id="open-check"
+          class="button primary"
+          onClick={() => practise(chordCheckId(chord.value), { mode: "wait" })}
+        >
+          {t("changes.open")}
+        </button>
       </div>
     </section>
   );

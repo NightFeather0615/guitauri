@@ -1119,3 +1119,13 @@ td:last-child {
     display: none;
   }
 }
+
+.chord-check {
+  align-items: center;
+  gap: 20px;
+}
+
+.chord-check p {
+  margin: 0;
+  flex-basis: 240px;
+}

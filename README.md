@@ -10,6 +10,8 @@ judges whether the notes of a score were played.
     looped, and sped up automatically when a pass goes well.
 *   **Chord changes**: strum two chords in turn and see how many changes fit
     into a minute.
+*   **Chord check**: pick the strings of a chord one by one to hear that each
+    rings, then strum it.
 *   **Today**: a short plan for the day made from what was practised before,
     the minutes practised this week, and the bars that go wrong most often.
 *   **Routines**: a plan of your own instead, put together from scores, chord
@@ -194,6 +196,19 @@ a strum over strings that still ring often shows none, with a rise of the
 level by 4 dB. The clicks are pitched above what the detector listens to, so
 through speakers they are not taken for strums.
 
+## Chord check
+
+Choose a chord under *Chord check* in the library and press *Open*. What
+opens is a piece like any other, made from the fingering of the chord: hold
+the chord and pick its strings one at a time, from the lowest, then strum
+it, four times over. In wait mode each string has to be heard before the
+next is asked for, so a string that a finger mutes holds the check up until
+the finger is moved. The chord is shown as a diagram above the score.
+
+Every chord that changes can be counted between can be checked, as it is
+usually fingered. As a piece, a check has an id, `chord-check:` and the name
+of the chord, by which a routine asks for it.
+
 ## Routines
 
 A routine is a list of things to practise, in order, that takes the place of
@@ -205,7 +220,7 @@ holding any of them.
 kinds:
 
 *   **Score or exercise**: a piece of the library in wait mode or in tempo
-    mode, with the speed to begin at.
+    mode, with the speed to begin at. The check of a chord is such a piece.
 *   **Chord changes**: two chords, the time to count for, and loose or strict
     judging.
 *   **Timed practice**: anything the app cannot judge, such as strumming along
@@ -257,11 +272,11 @@ player.
 
 *Export the course* saves every routine of a course into one file.
 
-The file is plain data, marked `"format": "guitauri-routines/3"`:
+The file is plain data, marked `"format": "guitauri-routines/4"`:
 
 ```json
 {
-  "format": "guitauri-routines/3",
+  "format": "guitauri-routines/4",
   "course": "First steps",
   "routines": [
     {
@@ -274,6 +289,7 @@ The file is plain data, marked `"format": "guitauri-routines/3"`:
         { "kind": "check", "label": "A and D by heart" }
       ],
       "items": [
+        { "kind": "piece", "piece": "chord-check:A", "minutes": 2 },
         {
           "kind": "changes",
           "chords": ["A", "D"],
@@ -310,7 +326,7 @@ The fields, all optional but those marked:
 
 | Where | Field | What it holds |
 | --- | --- | --- |
-| File | `format` | Required: `guitauri-routines/3`. |
+| File | `format` | Required: `guitauri-routines/4`. |
 | | `course` | The course of every routine that names none. |
 | | `routines` | Required: 1 to 50 routines. |
 | Routine | `name`, `course` | Up to 120 characters each. |
@@ -346,7 +362,9 @@ A reference needs a label or an address. The chords are those of
 The built-in exercises are those of `src/exercises.ts`: `open-strings`,
 `c-major-scale`, `low-chromatic`, `repeated-notes`, `legato`, `open-chords`,
 `chord-changes`, `similar-chords`, `e-minor-pentatonic`, `a-minor-pentatonic`,
-`a-minor-pentatonic-legato` and `c-major-open`.
+`a-minor-pentatonic-legato` and `c-major-open`. The check of a chord is the
+piece `chord-check:` and the name of the chord, such as `chord-check:Cadd9`.
+A score of the player's own is asked for by its file name, in `pieceName`.
 
 To check a file written by hand or by a program, have the app's own reader
 go through it:
@@ -369,7 +387,7 @@ A file may come from anyone, so reading one is strict:
 *   A file of more than a million characters is not read, and a file marked
     with a later format is turned away with the advice to update. Files of
     the earlier formats are still read: the first had neither courses nor
-    goals, the second fewer chords.
+    goals, the second fewer chords, the third no checks of chords.
 *   Nothing in a file comes ticked off: a file is a plan to follow, and what
     someone made of it stays with them.
 *   Everything read gets new ids, so an imported routine never replaces one
@@ -522,6 +540,7 @@ at least 6 dB below the level gate, or room noise is taken for sound.
         that it is accepted as itself and as no other.
     *   `chord-changes.test.ts`: changes to and from those chords, counted
         loosely and strictly.
+    *   `chord-check.test.ts`: the check of every chord, string by string.
     *   `app.test.ts`: settings, history, routines, the plan for the day,
         and that the catalogues fill in the same things.
     *   `electric.test.ts`: an electric guitar plugged straight in, likewise
@@ -575,8 +594,11 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     before make a chord fail when every string is asked for, and hide a chord
     that differs from the one before only in lacking some of its notes, such
     as A5 after A.
-*   The scales added last, the two pentatonic ones and the long C major
-    scale, have likewise only been played by the synthesizer.
+*   The scales added last, the pentatonic ones and the long C major scale,
+    have likewise only been played by the synthesizer. So have the checks of
+    chords.
+*   A chord check catches a string that gives no note. A string that buzzes
+    still gives its note and passes.
 *   Counting strictly needs the attack of every strum. On synthesized strums
     it follows a change every second; at one every 0.8 s it begins to lose
     strums over the chord before.

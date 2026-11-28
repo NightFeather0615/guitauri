@@ -1,14 +1,21 @@
 import * as alphaTab from "@coderline/alphatab";
-import { EXERCISES } from "../exercises";
+import { type Chord, CHORDS, findChord } from "../chords";
+import { chordCheckTex, EXERCISES } from "../exercises";
 import { type MessageKey, t } from "./i18n";
 
-/** Something to practise: a built-in exercise or an imported score. */
+/**
+ * Something to practise: a built-in exercise, the check of a chord, or an
+ * imported score.
+ */
 export interface Piece {
-  /** An exercise id, or `file:` and a random id for an imported score. */
+  /**
+   * An exercise id, {@link chordCheckId} for the check of a chord, or
+   * `file:` and a random id for an imported score.
+   */
   id: string;
-  /** The name of an imported score. Exercises are named by {@link nameOf}. */
+  /** The name of an imported score. The others are named by {@link nameOf}. */
   name: string;
-  kind: "exercise" | "file";
+  kind: "exercise" | "chord" | "file";
 }
 
 export const EXERCISE_PIECES: Piece[] = EXERCISES.map((exercise) => ({
@@ -17,11 +24,40 @@ export const EXERCISE_PIECES: Piece[] = EXERCISES.map((exercise) => ({
   kind: "exercise",
 }));
 
+const CHORD_CHECK = "chord-check:";
+
 /**
- * What something that is practised is called: a built-in exercise in the
- * language of the interface, anything else by the name it was stored under.
+ * Names the check of a chord: its strings picked one by one, then the chord
+ * strummed. It is a piece like any other, made from the chord's fingering.
+ */
+export function chordCheckId(chord: string): string {
+  return `${CHORD_CHECK}${chord}`;
+}
+
+/** The chord that a piece is the check of, if it is one. */
+export function checkedChord(id: string): Chord | undefined {
+  return id.startsWith(CHORD_CHECK) ? findChord(id.slice(CHORD_CHECK.length)) : undefined;
+}
+
+export const CHORD_PIECES: Piece[] = CHORDS.map((chord) => ({
+  id: chordCheckId(chord.name),
+  name: "",
+  kind: "chord",
+}));
+
+/** Everything that can be practised without importing anything. */
+export const BUILT_IN: Piece[] = [...EXERCISE_PIECES, ...CHORD_PIECES];
+
+/**
+ * What something that is practised is called: a built-in exercise and the
+ * check of a chord in the language of the interface, anything else by the
+ * name it was stored under.
  */
 export function nameOf(id: string, stored: string): string {
+  const chord = checkedChord(id);
+  if (chord !== undefined) {
+    return t("exercise.chordCheck", { chord: chord.name });
+  }
   return EXERCISES.some((exercise) => exercise.id === id) ? t(`exercise.${id}` as MessageKey) : stored;
 }
 
@@ -95,10 +131,11 @@ function parse(bytes: Uint8Array): alphaTab.model.Score {
 
 /** Reads the score of a piece. */
 export async function loadScore(id: string): Promise<alphaTab.model.Score> {
-  const exercise = EXERCISES.find((e) => e.id === id);
-  if (exercise !== undefined) {
+  const chord = checkedChord(id);
+  const tex = chord === undefined ? EXERCISES.find((e) => e.id === id)?.tex : chordCheckTex(chord.frets);
+  if (tex !== undefined) {
     const importer = new alphaTab.importer.AlphaTexImporter();
-    importer.initFromString(exercise.tex, new alphaTab.Settings());
+    importer.initFromString(tex, new alphaTab.Settings());
     return importer.readScore();
   }
   const file = await withStore<StoredFile | undefined>("readonly", (store) => store.get(id));

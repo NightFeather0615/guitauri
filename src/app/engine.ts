@@ -1249,9 +1249,9 @@ export function exportSample(note: string): void {
   const subject =
     lastChanges !== null
       ? `changes-${lastChanges.config.chords.join("-")}`
-      : piece.value?.kind === "exercise"
-        ? piece.value.id
-        : (piece.value?.name ?? "score");
+      : piece.value?.kind === "file"
+        ? piece.value.name
+        : (piece.value?.id ?? "score");
   const source = subject.replace(/[^\p{L}\p{N}_-]+/gu, "-");
   const t = take.startedAt;
   const pad = (value: number) => String(value).padStart(2, "0");

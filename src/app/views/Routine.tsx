@@ -3,7 +3,7 @@ import { CHORD_GROUPS, CHORDS } from "../../chords";
 import { download } from "../download";
 import { history } from "../engine";
 import { say, t } from "../i18n";
-import { EXERCISE_PIECES, nameOf } from "../library";
+import { CHORD_PIECES, EXERCISE_PIECES, nameOf } from "../library";
 import { packFileName, writePack } from "../pack";
 import {
   completeUrl,
@@ -51,6 +51,47 @@ function ChordOptions({ taken }: { taken: string }) {
       ))}
     </>
   );
+}
+
+/**
+ * What can be played from a score, to choose from: the exercises, the
+ * player's own scores, and the checks of chords. `missing` stands for a
+ * piece that is chosen but not in the library.
+ */
+function PieceOptions({ chosen, missing }: { chosen: string; missing: string }) {
+  return (
+    <>
+      {!pieceKnown(chosen) && <option value={chosen}>{missing}</option>}
+      <optgroup label={t("library.basics")}>
+        {EXERCISE_PIECES.map((piece) => (
+          <option key={piece.id} value={piece.id}>
+            {nameOf(piece.id, piece.name)}
+          </option>
+        ))}
+      </optgroup>
+      {files.value.length > 0 && (
+        <optgroup label={t("library.mine")}>
+          {files.value.map((piece) => (
+            <option key={piece.id} value={piece.id}>
+              {piece.name}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      <optgroup label={t("check.title")}>
+        {CHORD_PIECES.map((piece) => (
+          <option key={piece.id} value={piece.id}>
+            {nameOf(piece.id, piece.name)}
+          </option>
+        ))}
+      </optgroup>
+    </>
+  );
+}
+
+/** The name of a score of the library, to keep with what points at it. */
+function scoreName(id: string): string {
+  return files.value.find((file) => file.id === id)?.name ?? "";
 }
 
 /**
@@ -224,27 +265,10 @@ function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: Rout
               value={item.piece}
               onChange={(event) => {
                 const piece = event.currentTarget.value;
-                const pieceName = files.value.find((file) => file.id === piece)?.name ?? "";
-                onChange({ ...item, piece, pieceName });
+                onChange({ ...item, piece, pieceName: scoreName(piece) });
               }}
             >
-              {!pieceKnown(item.piece) && <option value={item.piece}>{itemName({ ...item, title: "" })}</option>}
-              <optgroup label={t("library.basics")}>
-                {EXERCISE_PIECES.map((piece) => (
-                  <option key={piece.id} value={piece.id}>
-                    {nameOf(piece.id, piece.name)}
-                  </option>
-                ))}
-              </optgroup>
-              {files.value.length > 0 && (
-                <optgroup label={t("library.mine")}>
-                  {files.value.map((piece) => (
-                    <option key={piece.id} value={piece.id}>
-                      {piece.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
+              <PieceOptions chosen={item.piece} missing={itemName({ ...item, title: "" })} />
             </select>
           </label>
           <div class="segmented" role="group" aria-label={t("practice.mode")}>

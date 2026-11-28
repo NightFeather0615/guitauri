@@ -1,3 +1,5 @@
+import type { Fingering } from "./chords";
+
 /** A built-in exercise, written in alphaTex. */
 export interface Exercise {
   /** Names the exercise; what it is called is in the catalogues of the app. */
@@ -81,3 +83,23 @@ export const EXERCISES: Exercise[] = [
 :4 3.5 0.4 2.4 3.4 | 0.3 2.3 0.2 1.2 | 3.2 0.1 1.1 3.1 | 1.1 0.1 3.2 1.2 | 0.2 2.3 0.3 3.4 | 2.4 0.4 3.5 2.5 | 0.5 3.6 1.6 0.6 | 1.6 3.6 0.5 2.5 | :1 3.5`,
   },
 ];
+
+/** Times a chord is gone through when it is checked. */
+const CHECK_ROUNDS = 4;
+
+/**
+ * The check of a chord, in alphaTex: its strings picked one by one from the
+ * lowest, so that each is heard to ring, and then the chord strummed. That
+ * several times over.
+ */
+export function chordCheckTex(frets: Fingering): string {
+  const notes = frets.flatMap((fret, i) => (fret === null ? [] : [`${fret}.${6 - i}`]));
+  const bars: string[] = [];
+  for (let at = 0; at < notes.length; at += 4) {
+    const picked = notes.slice(at, at + 4);
+    // Rests fill the bar up.
+    bars.push(`:4 ${[...picked, ...Array<string>(4 - picked.length).fill("r")].join(" ")}`);
+  }
+  bars.push(`:1 (${notes.join(" ")})`);
+  return `\\tempo 60\n${Array<string>(CHECK_ROUNDS).fill(bars.join(" | ")).join(" | ")}`;
+}

@@ -31,8 +31,9 @@ import {
 } from "../engine";
 import type { PassRecord } from "../history";
 import { say, t } from "../i18n";
-import { nameOf } from "../library";
+import { checkedChord, nameOf } from "../library";
 import { choice, choose, hrefTo } from "../store";
+import { ChordDiagram } from "./ChordDiagram";
 import { InputChip } from "./InputChip";
 import { SampleExport } from "./SampleExport";
 
@@ -507,6 +508,8 @@ export function Practice() {
   const opened = piece.value;
   const tracks = score.value?.tracks ?? [];
   const over = phase.value === "finished" || phase.value === "stopped";
+  const chord = opened === null ? undefined : checkedChord(opened.id);
+  const shelf = opened?.kind === "file" ? "library.mine" : opened?.kind === "chord" ? "library.drills" : "library.basics";
   return (
     <div class="column">
       <header class="row">
@@ -515,7 +518,7 @@ export function Practice() {
             <a class="muted" href={hrefTo("library")}>
               {t("nav.library")}
             </a>{" "}
-            / {t(opened?.kind === "file" ? "library.mine" : "library.basics")}
+            / {t(shelf)}
           </div>
           <h1 id="piece-title">{opened === null ? t("practice.loading") : nameOf(opened.id, opened.name)}</h1>
         </div>
@@ -535,6 +538,12 @@ export function Practice() {
       </header>
       {inputError.value !== null && <div class="message" role="alert">{say(inputError.value)}</div>}
       {pieceError.value !== null && <div class="message" role="alert">{say(pieceError.value)}</div>}
+      {chord !== undefined && (
+        <section class="card row chord-check" aria-label={chord.name}>
+          <ChordDiagram chord={chord} />
+          <p class="grow">{t("check.how")}</p>
+        </section>
+      )}
       <Toolbar />
       <Sheet />
       {over ? <Results /> : <Feedback />}

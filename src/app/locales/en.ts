@@ -30,6 +30,13 @@ export const en = {
   "exercise.a-minor-pentatonic": "A minor pentatonic scale, fifth position",
   "exercise.a-minor-pentatonic-legato": "A minor pentatonic scale with hammer-ons and pull-offs",
   "exercise.c-major-open": "C major scale across all six strings",
+  "exercise.chordCheck": "Chord check: {chord}",
+  "check.title": "Chord check",
+  "check.intro": "Pick the strings of a chord one by one to hear that each of them rings, then strum it.",
+  "check.how":
+    "Hold the chord and pick its strings one at a time, from the lowest. A string that gives no note is not taken: move the finger and pick it again. Then strum the whole chord.",
+  "check.chord": "Chord to check",
+  "check.checked": "{count} chords checked",
 
   "input.needsSecure": "The microphone only works on localhost or over HTTPS.",
   "input.failed": "Could not open the microphone: {reason}",

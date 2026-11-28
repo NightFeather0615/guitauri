@@ -17,6 +17,7 @@ import {
   weekMinutes,
 } from "../src/app/history";
 import { type Language, resolveLocale, translate } from "../src/app/i18n";
+import { BUILT_IN, checkedChord, chordCheckId } from "../src/app/library";
 import { en } from "../src/app/locales/en";
 import { zhTW } from "../src/app/locales/zh-TW";
 import { MAX_PACK_SIZE, PACK_FORMAT, packFileName, readPack, writePack } from "../src/app/pack";
@@ -521,6 +522,24 @@ describe("routines", () => {
     ]);
   });
 
+  test("the check of a chord is a piece, named after the chord", () => {
+    expect(chordCheckId("Cadd9")).toBe("chord-check:Cadd9");
+    expect(checkedChord("chord-check:D/F#")?.name).toBe("D/F#");
+    expect(checkedChord("chord-check:H7")).toBeUndefined();
+    expect(checkedChord("c-major-scale")).toBeUndefined();
+    expect(BUILT_IN.map((piece) => piece.id)).toEqual([
+      ...EXERCISES.map((exercise) => exercise.id),
+      ...CHORDS.map((chord) => `chord-check:${chord.name}`),
+    ]);
+    // An item for one is kept like any other piece.
+    const items = [{ kind: "piece", piece: "chord-check:Cadd9", minutes: 2 }];
+    expect(readRoutines({ routines: [{ items }] }).routines[0].items[0]).toMatchObject({
+      kind: "piece",
+      piece: "chord-check:Cadd9",
+      mode: "wait",
+    });
+  });
+
   test("a goal for changes is reached by the best run, one to tick off by the player", () => {
     const states = (records: ChangesRecord[]) => goalStates(routine, records).map(({ met, best }) => [met, best]);
     expect(states([])).toEqual([[false, null], [true, null]]);
@@ -628,8 +647,10 @@ describe("routines as files", () => {
   test("files of the earlier formats are still read", () => {
     const read = readPack(JSON.stringify({ format: "guitauri-routines/1", routines: [{ name: "Old", items: [{ kind: "timed" }] }] }));
     expect("error" in read ? null : read.routines[0]).toMatchObject({ name: "Old", course: "", goals: [] });
-    const second = readPack(JSON.stringify({ format: "guitauri-routines/2", routines: [song] }));
-    expect("error" in second ? null : second.routines[0]).toMatchObject({ name: "Week two", course: "First steps" });
+    for (const format of ["guitauri-routines/2", "guitauri-routines/3"]) {
+      const earlier = readPack(JSON.stringify({ format, routines: [song] }));
+      expect("error" in earlier ? null : earlier.routines[0]).toMatchObject({ name: "Week two", course: "First steps" });
+    }
   });
 
   test("the chords and exercises that the README names for files are those of the app", () => {
@@ -651,7 +672,7 @@ describe("routines as files", () => {
     expect(readPack("null")).toEqual({ error: "notPack" });
     expect(readPack(JSON.stringify({ routines: [song] }))).toEqual({ error: "notPack" });
     expect(readPack(JSON.stringify({ format: "someone-else/1", routines: [song] }))).toEqual({ error: "notPack" });
-    expect(readPack(JSON.stringify({ format: "guitauri-routines/4", routines: [song] }))).toEqual({ error: "newer" });
+    expect(readPack(JSON.stringify({ format: "guitauri-routines/5", routines: [song] }))).toEqual({ error: "newer" });
     expect(readPack(JSON.stringify({ format: PACK_FORMAT, routines: [] }))).toEqual({ error: "empty" });
     expect(readPack(JSON.stringify({ format: PACK_FORMAT }))).toEqual({ error: "empty" });
     expect(readPack(" ".repeat(MAX_PACK_SIZE + 1))).toEqual({ error: "tooLarge" });
@@ -719,8 +740,11 @@ describe("routines as files", () => {
     expect(routine.references).toHaveLength(1);
     expect(routine.course).toBe("First steps");
     expect(routine.goals.map((goal) => goal.kind)).toEqual(["changes", "check"]);
-    expect(routine.items.map((item) => item.kind)).toEqual(["changes", "piece", "timed"]);
-    expect(routine.items[2].references).toEqual([
+    expect(routine.items.map((item) => item.kind)).toEqual(["piece", "changes", "piece", "timed"]);
+    // Every piece it asks for is one the app has.
+    const pieces = [...routine.items, ...routine.goals].flatMap((one) => ("piece" in one ? [one.piece] : []));
+    expect(pieces.filter((id) => !BUILT_IN.some((piece) => piece.id === id))).toEqual([]);
+    expect(routine.items[3].references).toEqual([
       { label: "The book", url: null, at: "p. 42" },
       { label: "Video", url: "https://example.com/v", at: "1:20" },
     ]);
