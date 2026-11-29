@@ -206,7 +206,7 @@ function Transport() {
   // With the recording playing along, a pass runs at its tempo and no other.
   const playing = playsAlong();
   const { placed, recorded } = playing;
-  const bpm = Math.round(placed !== null && recorded ? placed.bpm : (scoreTempo() * set.speed) / 100);
+  const bpm = Math.round(((placed !== null && recorded ? placed.bpm : scoreTempo()) * set.speed) / 100);
   const steps = rangeSteps.value.length;
   const done = outcomes.value.filter((outcome) => outcome !== null).length;
   const speedTo = (speed: number) => choose({ speed: Math.max(20, Math.min(200, Math.round(speed))) });
@@ -277,7 +277,7 @@ function Transport() {
       {set.mode === "tempo" && (
         <div class="row">
           <span class="small muted">{t("practice.speed")}</span>
-          <button type="button" class="button square" aria-label={t("practice.slower")} disabled={running || recorded} onClick={() => speedTo(set.speed - 5)}>
+          <button type="button" class="button square" aria-label={t("practice.slower")} disabled={running} onClick={() => speedTo(set.speed - 5)}>
             −
           </button>
           <div class="speed">
@@ -289,8 +289,8 @@ function Transport() {
                 min="20"
                 max="200"
                 step="5"
-                value={running ? passSpeed.value : recorded ? 100 : set.speed}
-                disabled={running || recorded}
+                value={running ? passSpeed.value : set.speed}
+                disabled={running}
                 onChange={(event) => speedTo(Number(event.currentTarget.value) || 100)}
               />
               <span class="num" style={{ fontSize: "16px", fontWeight: 700 }}>
@@ -299,7 +299,7 @@ function Transport() {
             </label>
             <div class="num small muted">{running ? passBpm.value : bpm} BPM</div>
           </div>
-          <button type="button" class="button square" aria-label={t("practice.faster")} disabled={running || recorded} onClick={() => speedTo(set.speed + 5)}>
+          <button type="button" class="button square" aria-label={t("practice.faster")} disabled={running} onClick={() => speedTo(set.speed + 5)}>
             +
           </button>
         </div>
@@ -325,8 +325,8 @@ function Transport() {
             type="button"
             id="auto-speed"
             class="button"
-            aria-pressed={set.loop && set.autoSpeed && !recorded}
-            disabled={running || !set.loop || recorded}
+            aria-pressed={set.loop && set.autoSpeed}
+            disabled={running || !set.loop}
             onClick={() => choose({ autoSpeed: !set.autoSpeed })}
           >
             {t("practice.autoSpeed")}

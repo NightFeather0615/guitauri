@@ -5,13 +5,17 @@
  *     ALIGN_SCORE=<score file> ALIGN_AUDIO=<wav>[;<wav>...] pnpm vitest run test/align-file.test.ts --silent=false
  *
  * Several recordings are mixed, as stems of one are. `ALIGN_TRACK` chooses
- * the track of the score, counted from one. Without `ALIGN_SCORE` it does
- * nothing.
+ * the track of the score, counted from one. With `ALIGN_STRETCH`, the
+ * recording is first stretched to that many times its length, as the app
+ * does to slow it down: the tempo found should be as much lower, and the
+ * drift says how well its beats stayed in place. Without `ALIGN_SCORE` it
+ * does nothing.
  */
 import { readFileSync } from "node:fs";
 import * as alphaTab from "@coderline/alphatab";
 import { expect, test } from "vitest";
 import { align } from "../src/dsp/align";
+import { stretch } from "../src/dsp/stretch";
 import { writtenNotes } from "../src/score";
 import { readWav } from "./wav";
 
@@ -35,8 +39,14 @@ test.skipIf(scorePath === undefined)("lay recordings against a score", { timeout
       mix[i] += sample;
     });
   }
+  const factor = Number(process.env.ALIGN_STRETCH ?? 1);
+  const stretching = performance.now();
+  const heard = factor === 1 ? mix : stretch([mix], sampleRate, factor)[0];
+  if (factor !== 1) {
+    console.log(`stretched to ${factor} times its length in ${((performance.now() - stretching) / 1000).toFixed(1)} s`);
+  }
   const began = performance.now();
-  const found = align(mix, sampleRate, notes, score.tempo);
+  const found = align(heard, sampleRate, notes, score.tempo / factor);
   console.log(
     `${score.title || scorePath}: track ${track + 1} of ${score.tracks.length}, ${notes.length} notes, ` +
       `tempo ${score.tempo}; ${audioPaths.length} recording(s), ${(mix.length / sampleRate).toFixed(1)} s`,

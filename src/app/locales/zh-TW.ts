@@ -159,7 +159,7 @@ export const zhTW: Messages = {
   "recording.findAgain": "重新尋找",
   "recording.tempo": "錄音的速度是 {bpm} BPM。",
   "recording.tempoDiffers": "錄音的速度是 {bpm} BPM，樂譜寫的是 {score}。",
-  "recording.fullSpeed": "跟著錄音時就用這個速度，不能放慢。",
+  "recording.fullSpeed": "跟著錄音時，這就是 100% 的速度。放慢時會拉長時間，音高不變。",
   "recording.byHand": "第一小節的位置是手動設定的。",
   "recording.unsure": "樂譜在這段錄音裡對得不夠明確，位置可能不對，請用聽的確認。",
   "recording.unsteady": "這段錄音的速度不固定：有些段落偏離拍子達 {ms} 毫秒，那裡會被判成早或晚。",

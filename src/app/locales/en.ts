@@ -173,7 +173,7 @@ export const en = {
   "recording.findAgain": "Find again",
   "recording.tempo": "It runs at {bpm} BPM.",
   "recording.tempoDiffers": "It runs at {bpm} BPM, where the score says {score}.",
-  "recording.fullSpeed": "With it, a pass runs at that tempo: it cannot be slowed down.",
+  "recording.fullSpeed": "With it, that is full speed. Slower, it is stretched in time and keeps its pitch.",
   "recording.byHand": "The first bar was placed by hand.",
   "recording.unsure":
     "The score does not stand out clearly in this recording, so its place may be wrong. Check it by ear.",

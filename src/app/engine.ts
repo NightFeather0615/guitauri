@@ -10,6 +10,7 @@ import { type Capture, type ChannelChoice, encodeWav, listInputs, startCapture }
 import { BackingRender, type BackingRequest } from "../backing";
 import { chordPitches, chordVoicings, findChord } from "../chords";
 import { align } from "../dsp/align";
+import { Stretch } from "../dsp/stretch";
 import { Analyzer, type Frame } from "../dsp/analyzer";
 import { ChangeCounter } from "../dsp/changes";
 import { midiToName } from "../dsp/notes";
@@ -295,7 +296,7 @@ export interface PracticeConfig {
   guide: boolean;
   /**
    * Tempo mode: whether the recording of the piece plays along, in place of
-   * its tracks. A pass then runs at the tempo of the recording.
+   * its tracks. Full speed is then the tempo of the recording.
    */
   recording: boolean;
 }
@@ -449,10 +450,13 @@ async function renderBacking(request: Omit<BackingRequest, "soundFont">): Promis
   return buffer;
 }
 
-/** The tempo of a pass at `speed`: with the recording, the tempo that runs at. */
+/**
+ * The tempo of a pass at `speed`. With the recording, full speed is the
+ * tempo the recording runs at, which need not be the one the score gives.
+ */
 function tempoOf(set: PracticeConfig, speed: number): number {
   const placed = set.recording ? recording.value?.placement : null;
-  return placed != null ? placed.bpm : (scoreTempo() * speed) / 100;
+  return ((placed != null ? placed.bpm : scoreTempo()) * speed) / 100;
 }
 
 /** What names the backing of a pass at `speed`, or null if nothing plays along. */
@@ -527,10 +531,10 @@ function describeTimed(result: TimedResult): Outcome {
 
 /** Starts a session on the open piece. Returns false if it could not. */
 export async function startPractice(requested: PracticeConfig): Promise<boolean> {
-  // With the recording, a pass runs at the tempo of the recording and no other.
+  // The recording plays along only where there is one, and it has its place.
   const wanted: PracticeConfig =
     requested.mode === "tempo" && requested.recording && recordingReady()
-      ? { ...requested, speed: 100, autoSpeed: false }
+      ? requested
       : { ...requested, recording: false };
   stopRun();
   stopAudition();
@@ -554,7 +558,9 @@ export async function startPractice(requested: PracticeConfig): Promise<boolean>
   if (wanted.recording || heardTracks(wanted).length > 0) {
     preparingBacking.value = true;
     try {
-      await (wanted.recording ? recordingMix() : backingFor(wanted, wanted.speed));
+      await (wanted.recording
+        ? recordingPart(wanted.from, wanted.to, wanted.speed)
+        : backingFor(wanted, wanted.speed));
     } catch (error) {
       // Without it, the session is still worth having.
       backingError.value = { key: "practice.backingFailed", params: { reason: reasonOf(error) } };
@@ -641,15 +647,16 @@ function beginPass(speed: number, start: number): void {
     backing.connect(backingLevel).connect(output);
     backing.start(downbeat);
   }
-  if (config.recording) {
-    const playing = playRecording(output, downbeat, config.from, plan.duration);
-    backing = playing?.source ?? null;
-    backingLevel = playing?.level ?? null;
+  const part = config.recording ? (parts.get(partKey(config.from, config.to, speed) ?? "")?.part ?? null) : null;
+  if (part !== null) {
+    const playing = playRecording(output, downbeat, part);
+    backing = playing.source;
+    backingLevel = playing.level;
   }
   if (config.loop && config.autoSpeed) {
     // The pass after this one may be faster: have that ready as well.
     const faster = nextSpeed(speed, { steps: 1, hits: 1, meanError: null, bias: null }, DEFAULT_SPEED_RULE);
-    backingFor(config, faster).catch(() => {});
+    (config.recording ? recordingPart(config.from, config.to, faster) : backingFor(config, faster)).catch(() => {});
   }
   pass = {
     speed,
@@ -758,8 +765,10 @@ function finishPass(done: Pass): void {
       Math.max(0, (start - context.currentTime - 0.1) * 1000),
     );
   };
-  if (heardTracks(config).length > 0) {
-    // What plays along at the speed of the next pass may still be rendering.
+  if (config.recording) {
+    // What plays along at the speed of the next pass may still be in the making.
+    recordingPart(config.from, config.to, speed).then(proceed, proceed);
+  } else if (heardTracks(config).length > 0) {
     backingFor(config, speed).then(proceed, proceed);
   } else {
     proceed();
@@ -1188,29 +1197,118 @@ function recordingReady(): boolean {
   return current !== null && current.placement !== null && current.stems.some((stem) => stem.on);
 }
 
+/** The recording for a pass, made ready: at another speed than its own it is audio of its own. */
+interface RecordingPart {
+  buffer: AudioBuffer;
+  /** Seconds after the first bar of the pass at which it sets in. */
+  delay: number;
+  /** Seconds into `buffer` at which to begin, and how many to play. */
+  from: number;
+  length: number;
+}
+
+/** A part that is made ready or being made, and what it is once it is there. */
+interface ReadyPart {
+  made: Promise<RecordingPart | null>;
+  part: RecordingPart | null;
+}
+
+/** The parts made ready lately, the one used last at the end. */
+const parts = new Map<string, ReadyPart>();
+
+/** How many parts are kept, and seconds of audio that is stretched at a time. */
+const MAX_PARTS = 3;
+const STRETCH_STEP = 1;
+
+/** What names the recording for bars `from` to `to` at `speed`, or null if there is none to play. */
+function partKey(from: number, to: number, speed: number): string | null {
+  const current = recording.value;
+  const placed = current?.placement;
+  if (current == null || placed == null) {
+    return null;
+  }
+  return [mixKey(current.stems), placed.bpm, placed.offset, from, to, speed].join("|");
+}
+
 /**
- * Plays the recording for a stretch of the score that begins at bar `from`
- * and lasts `seconds`, the stretch beginning at `when` on the clock of
- * `output`. Returns what plays, or null when the recording has nothing there.
+ * Makes the recording ready for bars `from` to `to` at `speed` percent of
+ * its own tempo, unless it is. At full speed that is the mix itself; at any
+ * other, the bars are stretched in time, which keeps their pitch.
+ */
+function recordingPart(from: number, to: number, speed: number): Promise<RecordingPart | null> {
+  const key = partKey(from, to, speed);
+  if (key === null) {
+    return Promise.resolve(null);
+  }
+  const known = parts.get(key);
+  if (known !== undefined) {
+    parts.delete(key);
+    parts.set(key, known);
+    return known.made;
+  }
+  const make = async (): Promise<RecordingPart | null> => {
+    const mix = await recordingMix();
+    const placed = recording.value?.placement;
+    const bar = bars.value[from];
+    if (mix === null || placed == null || bar === undefined) {
+      return null;
+    }
+    // How long the bars take in the recording, whatever the speed of the pass.
+    const seconds = planPass([], bars.value, from, to, placed.bpm).duration;
+    const part = segmentOf(placed, bar.tick / TICKS_PER_QUARTER, seconds, mix.duration);
+    if (part.length <= 0) {
+      return null;
+    }
+    if (speed === 100) {
+      return { buffer: mix, ...part };
+    }
+    const factor = 100 / speed;
+    const rate = mix.sampleRate;
+    const first = Math.round(part.from * rate);
+    const count = Math.round(part.length * rate);
+    const stretching = new Stretch(
+      [mix.getChannelData(0).subarray(first, first + count), mix.getChannelData(1).subarray(first, first + count)],
+      rate,
+      factor,
+    );
+    while (!stretching.step(STRETCH_STEP, rate)) {
+      await new Promise((turn) => setTimeout(turn, 0));
+    }
+    const buffer = new AudioBuffer({ numberOfChannels: 2, length: Math.max(1, stretching.output[0].length), sampleRate: rate });
+    buffer.copyToChannel(stretching.output[0] as Float32Array<ArrayBuffer>, 0);
+    buffer.copyToChannel(stretching.output[1] as Float32Array<ArrayBuffer>, 1);
+    return { buffer, delay: part.delay * factor, from: 0, length: buffer.duration };
+  };
+  const entry: ReadyPart = { made: make(), part: null };
+  parts.set(key, entry);
+  entry.made.then(
+    (part) => {
+      entry.part = part;
+    },
+    () => {
+      if (parts.get(key) === entry) {
+        parts.delete(key);
+      }
+    },
+  );
+  while (parts.size > MAX_PARTS) {
+    parts.delete(parts.keys().next().value as string);
+  }
+  return entry.made;
+}
+
+/**
+ * Plays a part of the recording, the bars it is for beginning at `when` on
+ * the clock of `output`. Returns what plays.
  */
 function playRecording(
   output: AudioNode,
   when: number,
-  from: number,
-  seconds: number,
-): { source: AudioBufferSourceNode; level: GainNode } | null {
-  const placed = recording.value?.placement;
-  const bar = bars.value[from];
-  if (placed == null || mixed === null || bar === undefined) {
-    return null;
-  }
-  const part = segmentOf(placed, bar.tick / TICKS_PER_QUARTER, seconds, mixed.buffer.duration);
-  if (part.length <= 0) {
-    return null;
-  }
+  part: RecordingPart,
+): { source: AudioBufferSourceNode; level: GainNode } {
   const context = output.context;
   const source = context.createBufferSource();
-  source.buffer = mixed.buffer;
+  source.buffer = part.buffer;
   const fade = context.createGain();
   const ends = when + part.delay + part.length;
   fade.gain.setValueAtTime(1, Math.max(when, ends - RECORDING_FADE));
@@ -1251,9 +1349,12 @@ export async function auditionRecording(from: number): Promise<void> {
   }
   recordingError.value = null;
   recordingBusy.value = { key: "practice.preparingBacking" };
+  const to = Math.min(bars.value.length - 1, from + AUDITION_BARS - 1);
+  let part: RecordingPart | null;
   try {
     await shown();
-    await recordingMix();
+    // At its own speed, whatever the pass is set to: it is the place that is checked.
+    part = await recordingPart(from, to, 100);
   } catch (error) {
     recordingError.value = { key: "recording.failed", params: { reason: reasonOf(error) } };
     return;
@@ -1261,13 +1362,12 @@ export async function auditionRecording(from: number): Promise<void> {
     recordingBusy.value = null;
   }
   const placed = recording.value?.placement;
-  if (placed == null || mixed === null || running) {
+  if (placed == null || running) {
     return;
   }
   const own = capture === null;
   const context = capture?.context ?? new AudioContext({ sampleRate: PLAYBACK_RATE });
   await context.resume();
-  const to = Math.min(bars.value.length - 1, from + AUDITION_BARS - 1);
   const plan = planPass([], bars.value, from, to, placed.bpm);
   const output = context.createGain();
   output.connect(context.destination);
@@ -1277,7 +1377,9 @@ export async function auditionRecording(from: number): Promise<void> {
       click(output, begins + planned.offset, planned.kind);
     }
   }
-  playRecording(output, begins, from, plan.duration);
+  if (part !== null) {
+    playRecording(output, begins, part);
+  }
   audition = {
     context,
     own,
@@ -2172,6 +2274,7 @@ function buildReport(recorded: Take, note: string) {
         config?.recording && recording.value !== null
           ? {
               stems: recording.value.stems.filter((stem) => stem.on).map((stem) => stem.name),
+              // The tempo it runs at by itself; a pass may have slowed it down.
               bpm: recording.value.placement?.bpm ?? null,
               firstBarAtSeconds: recording.value.placement?.offset ?? null,
             }

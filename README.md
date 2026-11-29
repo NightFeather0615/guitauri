@@ -651,9 +651,10 @@ at all.
     Each stem can be switched off. Without the guitar, what is left is the
     band to play with; the guitar alone is a guide.
 
-    With a recording, a pass runs at the tempo of the recording, also where
-    the score gives another, and cannot be slowed down. The recording has to
-    keep that tempo, as one played to a click does. Where it does not, or
+    With a recording, full speed is the tempo of the recording, also where
+    the score gives another. At any other speed the bars that are played
+    are stretched in time, which keeps their pitch. The recording has to
+    keep its tempo, as one played to a click does. Where it does not, or
     where the score was not clearly found in it, the screen says so.
 *   **Latency** (*Latency calibration* on the setup screen) is the time from a
     click being scheduled to a note played exactly on it being detected. It
@@ -741,6 +742,8 @@ at least 6 dB below the level gate, or room noise is taken for sound.
         them.
     *   `align.ts`: finds a score in a recording of it: the tempo, and where
         the first bar begins.
+    *   `stretch.ts`: makes audio slower or faster without changing its
+        pitch.
     *   `strum.ts`: hears strums, and lays them against the strokes of a
         pattern.
 *   `src/chords.ts`: the chords that changes can be counted between, each
@@ -814,6 +817,8 @@ at least 6 dB below the level gate, or room noise is taken for sound.
         the way.
     *   `align-file.test.ts`: lays recordings of your own against a score
         the way the app does, and prints what it finds.
+    *   `stretch.test.ts`: audio stretched in time: that a tone stays one
+        tone, and that a piece is found at as much slower a tempo.
     *   `zip.test.ts`, `recording.test.ts`: archives read back, and what is
         kept of a recording.
     *   `strum.test.ts`: strumming patterns, heard and judged, on
@@ -876,8 +881,15 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     the speed of the pass and for the next one of a loop that speeds up. A
     change of bars or speed renders it anew. It sounds as the synthesizer
     of alphaTab does, not as a recording of the song.
-*   A recording cannot be slowed down: that takes stretching it in time
-    without changing its pitch, which the app does not do yet.
+*   A recording that is slowed down is cut into pieces of 40 ms that are
+    laid down further apart. Its pitch stays, and its beats stay where
+    they belong, each piece being taken from within 12 ms of its place. A
+    hard attack is heard a little before its time and smeared, the more
+    the slower: by some 12 ms at four fifths of the speed and 22 ms at
+    half, measured on the one song that recordings were tried with. How
+    it sounds nobody has judged yet.
+*   Bends are not judged. A note that is bent counts by the fret it is
+    played at, as vibrato does.
 *   A recording has to keep one tempo. One that was not played to a click
     is shown as unsteady, and playing to it is judged early or late where
     it strays. Like a pass, the score is taken to play every bar once: a
