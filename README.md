@@ -62,7 +62,7 @@ pnpm app:build --bundles nsis    # The Windows installer
 The installer is written to `src-tauri/target/release/bundle/nsis/`, the bare
 executable to `src-tauri/target/release/guitauri.exe`. The Rust side in
 `src-tauri/` only opens the window and updates the app; everything else lives in
-the web front end. There is no Android build yet.
+the web front end.
 
 The window has no title bar of the system's. The page draws one: the name,
 room to drag the window by, and the buttons that minimize, maximize and close
@@ -98,12 +98,60 @@ To release a version:
     `git tag v0.2.0 && git push origin main v0.2.0`.
 1.  GitHub Actions (`.github/workflows/release.yml`) runs the tests, builds and
     signs the Windows installer, and publishes it as a release, together with
-    the `latest.json` that the updater reads.
+    the `latest.json` that the updater reads. Then it builds the Android
+    package and adds it to the release.
 
 The signing key lies in `~/.tauri/guitauri.key` and in the repository secret
 `TAURI_SIGNING_PRIVATE_KEY`, never in the repository itself. Installed copies
 only accept updates signed with this key. If it is lost they can never be
 updated again, so keep a backup.
+
+## Android
+
+The same app is built for Android, as a package (`.apk`) for phones and
+tablets with a 64-bit ARM processor, which is nearly all of them. Each release
+has one, `Guitauri_x.y.z_android_arm64.apk`. To install it, Android has to be
+allowed to install apps from where the file is opened, the browser or the
+file manager. The app asks for the microphone when it first listens.
+
+It does not update itself: a newer package is installed over the one that is
+there, and what is stored in it stays. The setup screen has a link to the
+releases.
+
+The screens are laid out for a window as wide as a tablet's. On a phone
+everything is there, but much of it is cramped.
+
+To build it, the Android SDK with an NDK and a JDK of version 17 or 21 have
+to be installed, and the build told where they are:
+
+```sh
+export ANDROID_HOME=~/AppData/Local/Android/Sdk
+export NDK_HOME="$ANDROID_HOME/ndk/<version>"
+export JAVA_HOME="<a JDK 17 or 21>"
+pnpm tauri android build --apk --target aarch64
+```
+
+The package is written to
+`src-tauri/gen/android/app/build/outputs/apk/universal/release/`. The Android
+project in `src-tauri/gen/android/` was made by `pnpm tauri android init` and
+is part of the repository, with two changes: it asks for the microphone, and
+it signs a release with the key that `keystore.properties` next to it names:
+
+```properties
+storeFile=<path to the keystore>
+password=<its password, which is also that of the key>
+keyAlias=guitauri
+```
+
+That file and the keystore are not part of the repository. Without them a
+release is built unsigned, and Android does not install an unsigned package.
+The keystore lies in `~/.tauri/guitauri-android.jks`, with its password next
+to it. For GitHub Actions to build the package, the repository needs two
+secrets: `ANDROID_KEYSTORE`, the keystore in Base64, and
+`ANDROID_KEYSTORE_PASSWORD`. Until they are set, a release gets no package by
+itself; once they are, running the workflow by hand with the tag of a release
+adds one to it. As with the key for Windows: a package is only installed over
+one signed with the same key, so keep a backup.
 
 ## Electric guitar
 

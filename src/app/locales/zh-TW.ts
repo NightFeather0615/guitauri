@@ -570,4 +570,6 @@ export const zhTW: Messages = {
   "update.check": "檢查更新",
   "update.install": "更新到 {version} 並重新啟動",
   "update.browser": "這是瀏覽器版，重新整理頁面就是最新版。",
+  "update.byHand": "這個版本不會自行更新，要更新請直接安裝新版蓋過去。",
+  "update.releases": "所有版本",
 };

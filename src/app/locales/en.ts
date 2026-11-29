@@ -598,6 +598,8 @@ export const en = {
   "update.check": "Check for updates",
   "update.install": "Update to {version} and restart",
   "update.browser": "This is the browser version. Reloading the page is the update.",
+  "update.byHand": "This app does not update itself: a newer version is installed over it.",
+  "update.releases": "All versions",
 };
 
 /** A catalogue: every message of the interface in one language. */

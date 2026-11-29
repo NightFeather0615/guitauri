@@ -4,7 +4,7 @@ import { midiToName } from "../../dsp/notes";
 import { STANDARD_TUNING } from "../../dsp/tuner";
 import type { VerifierOptions } from "../../dsp/verifier";
 import { CLICK_SOUNDS, clickSound } from "../../metronome";
-import { type AvailableUpdate, appVersion, findUpdate, isDesktopApp } from "../../update";
+import { type AvailableUpdate, appVersion, findUpdate, isApp, isDesktopApp, RELEASES } from "../../update";
 import {
   calibrate,
   calibrationNote,
@@ -427,10 +427,12 @@ function AboutCard() {
   };
 
   useEffect(() => {
-    if (isDesktopApp()) {
+    if (isApp()) {
       void appVersion().then((value) => {
         version.value = value;
       });
+    }
+    if (isDesktopApp()) {
       void look(false);
     }
   }, []);
@@ -483,6 +485,11 @@ function AboutCard() {
             {text.value === null ? "" : say(text.value)}
           </span>
         </div>
+      ) : isApp() ? (
+        <p class="small muted">
+          Guitauri <span id="version" class="num">v{version.value}</span>. {t("update.byHand")}{" "}
+          <OutsideLink href={RELEASES}>{t("update.releases")}</OutsideLink>
+        </p>
       ) : (
         <p class="small muted">{t("update.browser")}</p>
       )}

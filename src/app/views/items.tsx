@@ -1,6 +1,6 @@
 /** What the screens that show items of a routine have in common. */
 import type { ComponentChildren } from "preact";
-import { isDesktopApp } from "../../update";
+import { isApp } from "../../update";
 import { t } from "../i18n";
 import { builtIn, nameOf, type Piece } from "../library";
 import type { Reference, RoutineItem } from "../routine";
@@ -50,8 +50,8 @@ export function clock(seconds: number): string {
 }
 
 /**
- * A link that leads out of the app. The desktop app has no tabs to open it
- * in, so there it is handed to the browser of the system.
+ * A link that leads out of the app. The app has no tabs to open it in, so
+ * there it is handed to the browser of the system.
  */
 export function OutsideLink({
   href,
@@ -63,7 +63,7 @@ export function OutsideLink({
   children: ComponentChildren;
 }) {
   const open = (event: MouseEvent) => {
-    if (!isDesktopApp()) {
+    if (!isApp()) {
       return;
     }
     event.preventDefault();

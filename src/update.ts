@@ -1,14 +1,23 @@
 /**
  * Updates of the desktop app, through Tauri's updater. In a browser there
- * is nothing to update, and none of this is loaded.
+ * is nothing to update, and none of this is loaded. The app on a phone or
+ * tablet does not update itself: a newer one is installed over it.
  */
 
-/** Whether the page runs inside the desktop app. */
-export function isDesktopApp(): boolean {
+/** Whether the page runs inside the app, on a desk or in the hand, and not in a browser. */
+export function isApp(): boolean {
   return "__TAURI_INTERNALS__" in window;
 }
 
-/** The version of the desktop app. */
+/** Whether the page runs inside the desktop app: the one with a window of its own, which updates itself. */
+export function isDesktopApp(): boolean {
+  return isApp() && !/Android|iPhone|iPad/i.test(navigator.userAgent);
+}
+
+/** Where every version of the app can be had. */
+export const RELEASES = "https://github.com/NightFeather0615/guitauri/releases";
+
+/** The version of the app. */
 export async function appVersion(): Promise<string> {
   const { getVersion } = await import("@tauri-apps/api/app");
   return getVersion();

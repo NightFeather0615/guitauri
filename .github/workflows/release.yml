@@ -1,17 +1,27 @@
 # Builds the Windows installer for a version tag and publishes it as a GitHub
-# release, together with the `latest.json` that the app's updater reads.
+# release, together with the `latest.json` that the app's updater reads. Then
+# builds the Android package and adds it to that release.
+#
+# Run by hand with a tag, it builds only the Android package, for a release
+# that is there already: for one made before the key for Android was set.
 name: Release
 
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of a release to add the Android package to, such as v0.12.0
+        required: true
 
 permissions:
   contents: write
 
 jobs:
   windows:
+    if: github.event_name == 'push'
     runs-on: windows-latest
     steps:
       # Without the key the build would run for minutes and then fail to sign.
@@ -71,3 +81,92 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: --bundles nsis
+
+  # An Android package has to be signed with the same key every time, or it
+  # cannot be installed over the one before. Without the key there is none.
+  android-key:
+    runs-on: ubuntu-latest
+    outputs:
+      present: ${{ steps.check.outputs.present }}
+    steps:
+      - id: check
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::The secrets ANDROID_KEYSTORE and ANDROID_KEYSTORE_PASSWORD are not both set, so no Android package is built."
+          fi
+
+  android:
+    needs: [windows, android-key]
+    # After the installer for Windows, which makes the release; or by hand,
+    # for a release that is there.
+    if: >-
+      always() &&
+      needs.android-key.outputs.present == 'true' &&
+      (needs.windows.result == 'success' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: android
+
+      - run: pnpm install --frozen-lockfile
+
+      # The runner comes with the Android SDK and an NDK.
+      - name: Point the build at the NDK
+        run: echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+
+      - name: Put the signing key in place
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          echo "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/guitauri-android.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/guitauri-android.jks"
+            echo "password=$PASSWORD"
+            echo "keyAlias=guitauri"
+          } > src-tauri/gen/android/keystore.properties
+
+      - run: pnpm tauri android build --apk --target aarch64
+
+      - name: Add the package to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          built="$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -n 1)"
+          if [ -z "$built" ] || [[ "$built" == *unsigned* ]]; then
+            echo "::error::No signed package was built: ${built:-none at all}"
+            exit 1
+          fi
+          cp "$built" "Guitauri_${version}_android_arm64.apk"
+          gh release upload "$TAG" "Guitauri_${version}_android_arm64.apk" --clobber
