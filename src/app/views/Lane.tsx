@@ -43,11 +43,21 @@ interface Model {
   firstBar: number;
 }
 
-/** The colours of the app, read from the page once. */
-function palette(element: Element): Record<string, string> {
+/**
+ * The colours of the app, read from the page once, each as `#rrggbb`. The
+ * page may write them any way: a built app has `#fff` where the source has
+ * `#ffffff`. The canvas spells out whatever it is given.
+ */
+function palette(element: Element, context: CanvasRenderingContext2D): Record<string, string> {
   const style = getComputedStyle(element);
   const names = ["surface", "wash", "ink", "muted", "line", "hairline", "rule", "focus", "hit-fill", "off-fill", "miss", "miss-wash"];
-  return Object.fromEntries(names.map((name) => [name, style.getPropertyValue(`--${name}`).trim()]));
+  return Object.fromEntries(
+    names.map((name) => {
+      context.fillStyle = "#000000";
+      context.fillStyle = style.getPropertyValue(`--${name}`).trim();
+      return [name, String(context.fillStyle)];
+    }),
+  );
 }
 
 function chip(
@@ -186,7 +196,8 @@ function draw(
   const fade = context.createLinearGradient(0, 0, nowX * 0.7, 0);
   fade.addColorStop(0, colours.surface);
   fade.addColorStop(0.25, colours.surface);
-  fade.addColorStop(1, `${colours.surface}00`);
+  // As clear as glass, in the colour of the ground, where that colour is one that can be made so.
+  fade.addColorStop(1, /^#[0-9a-f]{6}$/i.test(colours.surface) ? `${colours.surface}00` : "rgba(255, 255, 255, 0)");
   context.fillStyle = fade;
   context.fillRect(0, 0, nowX, height);
   context.font = `500 11px ${numeral}`;
@@ -217,7 +228,7 @@ export function Lane() {
     if (element === null || context === null) {
       return;
     }
-    const colours = palette(element);
+    const colours = palette(element, context);
     const numeral = getComputedStyle(element).getPropertyValue("--numeral").trim() || "sans-serif";
     let frame = 0;
     let drawn = "";
