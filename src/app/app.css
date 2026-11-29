@@ -504,6 +504,26 @@ body {
   overflow-x: auto;
 }
 
+/* The notes scrolling by. They stay in view while the score below moves on. */
+.lane {
+  position: sticky;
+  /* Measured from inside the padding of the page: this is 8px from its edge. */
+  top: -16px;
+  z-index: 3;
+  padding: 0;
+  overflow: hidden;
+  /* The first covers what scrolls by above it. */
+  box-shadow:
+    0 -16px 0 var(--ground),
+    0 6px 16px -10px rgb(20 23 26 / 35%);
+}
+
+.lane canvas {
+  display: block;
+  width: 100%;
+  height: 196px;
+}
+
 .sheet-wrap {
   position: relative;
   min-height: 140px;

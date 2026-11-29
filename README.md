@@ -598,6 +598,16 @@ at all.
 
 *   **Speed** is a percentage of the tempo the score gives. It holds for a
     whole pass; tempo changes inside the score are not followed.
+*   **Scrolling** shows the notes of the pass moving from the right towards
+    a line, above the score: each on the line of its string, marked with
+    its fret, and as long as it sounds. A note is due when it reaches the
+    line, and takes the colour of how it went as it passes. A note that
+    begins without a pluck has a broken outline. It stays in view while
+    the score below moves on. Where a score names no strings, each note is
+    put on the string that takes the lowest fret for it in standard tuning,
+    and marked with its name.
+*   The screen counts the steps hit **in a row**, and each pass keeps the
+    most it had.
 *   **Loop** starts the next pass after the last bar, with a bar of count-in in
     between. With *Speed up*, a pass that hits nine notes in ten raises the
     speed of the next one by 5 %, up to 100 %.
@@ -734,6 +744,8 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     and the timing of each bar.
 *   `src/plan.ts`: lays a range of bars out as a pass, with the time of every
     note and click, and holds the rule by which a loop speeds up.
+*   `src/lane.ts`: the notes of a pass as they scroll by, each with its
+    string, time and length, and the count of hits in a row.
 *   `src/metronome.ts`: the sounds of the metronome, made of sines and
     filtered noise, and the latency worked out from the times of clicks and
     attacks.
@@ -791,6 +803,7 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     *   `progression.test.ts`: chords written bar by bar, and played in turn.
     *   `backing.test.ts`: a backing rendered from a score, listened to by
         the detection core: that every note falls where a pass expects it.
+    *   `lane.test.ts`: where and when the notes of a pass scroll by.
     *   `align.test.ts`: a score found in recordings of it, here played by
         the synthesizer: shifted, at another tempo, and changing tempo on
         the way.
@@ -837,6 +850,11 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     judgement have only been tested on synthesized signals and a simulated
     microphone.
 *   Tempo mode resolves time to one analysis hop, about 11 ms.
+*   The scrolling notes go by the time the browser says sound takes to come
+    out. Where it says nothing, or too little, as with some wireless
+    headphones, a note reaches the line before it is heard to be due.
+    Judging does not go by the picture, only by the latency that was
+    measured.
 *   The sound the metronome has unless another is chosen is heard by the
     app. Whoever plays to a microphone with the clicks coming from speakers
     has to choose *High*, or clicks are judged as playing: in the tests each

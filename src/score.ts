@@ -17,8 +17,15 @@ export interface Step extends Target {
    */
   position: { string: number; fret: number } | null;
   legato: boolean;
-  /** When it begins, in ticks from the beginning of the score. */
+  /**
+   * Every note of it with where the score has it played. The string counts
+   * from the highest and is 0 where the score names none, as one in plain
+   * notation does not.
+   */
+  notes: { pitch: number; string: number; fret: number }[];
+  /** When it begins, in ticks from the beginning of the score, and how long it lasts. */
   tick: number;
+  ticks: number;
   /** Index of the bar it is in. */
   bar: number;
 }
@@ -84,7 +91,13 @@ export function extractSteps(score: model.Score, trackIndex: number): Step[] {
         label,
         position,
         legato,
+        notes: notes.map((note) => ({
+          pitch: note.realValue,
+          string: strings > 0 ? strings - note.string + 1 : 0,
+          fret: strings > 0 ? note.fret : -1,
+        })),
         tick: beat.absolutePlaybackStart,
+        ticks: beat.playbackDuration,
         bar: bar.index,
       });
     }

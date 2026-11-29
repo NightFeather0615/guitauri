@@ -27,6 +27,7 @@ import { Tuner, type TunerReading, TuningCheck } from "../dsp/tuner";
 import type { MatchKind } from "../dsp/verifier";
 import { type ClickKind, beatKind, measureLatency, Metronome, playClick } from "../metronome";
 import { DEFAULT_SPEED_RULE, nextSpeed, type PassPlan, planPass, summarize } from "../plan";
+import { streaks } from "../lane";
 import { type BarInfo, barsOf, extractSteps, type Step, TICKS_PER_QUARTER, writtenNotes } from "../score";
 import { download } from "./download";
 import {
@@ -326,6 +327,8 @@ export const passSpeed = signal(100);
 export const passBpm = signal(0);
 /** Tempo mode: the passes of this session that were played to the end. */
 export const passes = signal<PassRecord[]>([]);
+/** Tempo mode: how the pass that is going, or went last, is laid out in time. */
+export const passPlan = signal<PassPlan | null>(null);
 /** Wait mode: attacks heard for the current step. */
 export const attempts = signal(0);
 /** Wait mode: steps that needed more than one attack. */
@@ -586,6 +589,7 @@ export async function startPractice(requested: PracticeConfig): Promise<boolean>
     rangeSteps.value = inRange;
     outcomes.value = inRange.map(() => null);
     passes.value = [];
+    passPlan.value = null;
     passNumber.value = 0;
     attempts.value = 0;
     retried.value = 0;
@@ -668,6 +672,7 @@ function beginPass(speed: number, start: number): void {
     tolerance: judging.tolerance,
   };
   batch(() => {
+    passPlan.value = plan;
     outcomes.value = plan.steps.map(() => null);
     passNumber.value = finishedPasses.length + 1;
     passSpeed.value = speed;
@@ -701,7 +706,22 @@ function recordPass(done: Pass): PassRecord {
     errors: results.flatMap((result) =>
       result?.hit && result.error !== null ? [Math.round(result.error * 1000)] : [],
     ),
+    streak: streaks(results.map((result) => (result === null ? null : { kind: result.hit ? "hit" : "miss" }))).best,
   };
+}
+
+/**
+ * Where the pass that is going stands, as it is heard now: seconds since
+ * its first bar began, negative during the count-in. Null without a pass.
+ * What scrolls by on the screen goes by this.
+ */
+export function passSeconds(): number | null {
+  if (pass === null || capture === null || !running) {
+    return null;
+  }
+  const context = capture.context;
+  // What is scheduled for a time is heard that much later.
+  return context.currentTime - (context.outputLatency || 0) - pass.downbeat;
 }
 
 function finishPass(done: Pass): void {
@@ -822,6 +842,7 @@ export function endPractice(): void {
     rangeSteps.value = [];
     outcomes.value = [];
     passes.value = [];
+    passPlan.value = null;
     passNumber.value = 0;
     currentStep.value = -1;
     canExport.value = false;

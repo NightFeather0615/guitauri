@@ -20,6 +20,8 @@ export interface Settings {
   backingVolume: number;
   /** The id of the sound the metronome has. */
   clickSound: string;
+  /** Whether tempo mode shows the notes scrolling by, above the score. */
+  lane: boolean;
   /** The language of the interface. */
   language: Language;
 }
@@ -32,6 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dailyGoalMinutes: 20,
   backingVolume: 0.7,
   clickSound: CLICK_SOUNDS[0].id,
+  lane: true,
   language: "auto",
 };
 

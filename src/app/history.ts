@@ -12,6 +12,8 @@ export interface PassRecord {
   bars: [bar: number, hits: number, steps: number][];
   /** Signed errors of the hits in milliseconds, for the distribution. */
   errors: number[];
+  /** The most steps hit in a row. Passes recorded before this was kept have none. */
+  streak?: number;
 }
 
 /** What every record of practice holds, whatever was practised. */

@@ -132,6 +132,12 @@ export const en = {
   "practice.loop": "Loop",
   "practice.autoSpeed": "Speed up",
   "practice.metronome": "Metronome",
+  "practice.lane": "Scrolling",
+  "practice.laneTitle": "Shows the notes scrolling by on the lines of their strings, above the score",
+  "practice.laneLabel":
+    "The notes to come, each on the line of its string and marked with its fret, moving towards the line where they are due.",
+  "practice.streak": "{now} in a row · {best} at best",
+  "practice.longestStreak": "Most in a row",
   "practice.backing": "Backing",
   "practice.backingTitle": "Plays the other tracks of the score along",
   "practice.guide": "Guide",

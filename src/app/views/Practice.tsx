@@ -33,6 +33,7 @@ import {
   startPractice,
   stopPractice,
   trackIndex,
+  updateSettings,
 } from "../engine";
 import type { PassRecord } from "../history";
 import { say, t } from "../i18n";
@@ -40,8 +41,10 @@ import { CHORD_GROUPS, CHORDS } from "../../chords";
 import { type ChordCheck, chordCheckId, fingeringText, readChordCheck, readProgression } from "../../exercises";
 import { nameOf } from "../library";
 import { choice, choose, hrefTo, practise } from "../store";
+import { streaks } from "../../lane";
 import { ChordDiagram } from "./ChordDiagram";
 import { InputChip } from "./InputChip";
+import { Lane } from "./Lane";
 import { ProgressionCard } from "./Progression";
 import { RecordingCard } from "./RecordingCard";
 import { SampleExport } from "./SampleExport";
@@ -302,6 +305,16 @@ function Toolbar() {
           <button type="button" id="click" class="button" aria-pressed={set.click} disabled={running} onClick={() => choose({ click: !set.click })}>
             {t("practice.metronome")}
           </button>
+          <button
+            type="button"
+            id="lane-toggle"
+            class="button"
+            title={t("practice.laneTitle")}
+            aria-pressed={settings.value.lane}
+            onClick={() => updateSettings({ lane: !settings.value.lane })}
+          >
+            {t("practice.lane")}
+          </button>
         </div>
       )}
 
@@ -405,6 +418,7 @@ function Feedback() {
   const wanted = describeStep(step);
   const decided = outcomes.value.filter((outcome) => outcome !== null);
   const hits = decided.filter((outcome) => outcome?.kind !== "miss").length;
+  const row = streaks(outcomes.value);
   return (
     <section class="cards" aria-label={t("practice.feedback")}>
       <div class="card" style={{ flex: "1 1 260px" }}>
@@ -425,6 +439,9 @@ function Feedback() {
             <div class="small muted">{t("practice.thisPass")}</div>
             <div class="figure">
               {hits} / {decided.length} <small>{t("practice.hits")}</small>
+            </div>
+            <div id="streak" class="small muted">
+              {t("practice.streak", { now: row.now, best: row.best })}
             </div>
             <div class="small muted">
               {passSpeed.value}% · {passBpm.value} BPM
@@ -499,6 +516,14 @@ function TempoResults() {
           <div class="small muted">{t("practice.tendency")}</div>
           <div style={{ fontSize: "18px", fontWeight: 700, lineHeight: 2 }}>{describePass(last)}</div>
         </div>
+        {last.streak !== undefined && (
+          <div>
+            <div class="small muted">{t("practice.longestStreak")}</div>
+            <div id="longest-streak" class="figure">
+              {last.streak}
+            </div>
+          </div>
+        )}
       </div>
       <div class="cards">
         <div class="card stack">
@@ -673,6 +698,7 @@ export function Practice() {
       {check !== undefined && <CheckCard check={check} />}
       {progression !== undefined && <ProgressionCard progression={progression} />}
       <Toolbar />
+      {opened !== null && choice.value.mode === "tempo" && settings.value.lane && <Lane />}
       {opened !== null && choice.value.mode === "tempo" && <RecordingCard />}
       <Sheet />
       {over ? <Results /> : <Feedback />}
