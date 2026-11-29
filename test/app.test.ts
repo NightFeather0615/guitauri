@@ -15,6 +15,7 @@ import {
   type StrumRecord,
   streak,
   bestStrum,
+  lastStrumTempo,
   strumPatterns,
   strumSource,
   strumWentWell,
@@ -777,6 +778,45 @@ describe("routines", () => {
     expect(goal([strummed("D-DU-UDU", 26, 90, 40), strummed("D-DU-UDU", 27, 105, 37)])).toEqual([[true, 105]]);
   });
 
+  test("the tempo of a strumming item can be left to the player", () => {
+    const read = readRoutines({
+      routines: [
+        {
+          items: [
+            { kind: "strum", pattern: "D-DU-UDU", bpm: null, bars: 4 },
+            // A tempo that is left out is the first one, as it was before.
+            { kind: "strum", pattern: "DUDUDUDU" },
+          ],
+        },
+      ],
+    }).routines[0];
+    expect(read.items).toMatchObject([
+      { kind: "strum", pattern: "D-DU-UDU", bpm: null, bars: 4 },
+      { kind: "strum", pattern: "DUDUDUDU", bpm: 80 },
+    ]);
+    // It goes into a file and comes back as it is.
+    expect(readPack(writePack([read]))).toMatchObject({ routines: [{ items: [{ bpm: null }, { bpm: 80 }] }] });
+    const planned = (records: PracticeRecord[]) => {
+      const [own, set] = planFromRoutine(read, records, noon(28));
+      return [own.detail, own.bpm, set.bpm];
+    };
+    // Never strummed, no tempo is asked for: the strumming screen keeps its own.
+    expect(planned([])).toEqual([{ key: "plan.strumOwn", params: { bars: 4 } }, undefined, 80]);
+    // Then it begins where the pattern was strummed last, today as well and
+    // whether or not that run went to the end. Another pattern says nothing.
+    const records = [
+      strummed("D-DU-UDU", 26, 90, 40),
+      strummed("D-DU-UDU", 27, 60, 12, 40, 0, false),
+      strummed("DUDUDUDU", 27, 120, 40),
+    ];
+    expect(planned(records).slice(1)).toEqual([60, 80]);
+    expect(planned([...records, strummed("D-DU-UDU", 28, 75, 38)]).slice(1)).toEqual([75, 80]);
+    expect(lastStrumTempo(records, strumSource("D-DU-UDU", 4))).toBe(60);
+    expect(lastStrumTempo(records, strumSource("D-D-D-D-", 4))).toBeNull();
+    // At any tempo the pattern is the item practised.
+    expect(planFromRoutine(read, [strummed("D-DU-UDU", 28, 75, 38)], noon(28)).map((entry) => entry.done)).toEqual([true, false]);
+  });
+
   test("the chords of an item can be left to the player", () => {
     const items = [
       { kind: "changes", chords: ["A", "Dm"], choose: true },
@@ -1046,7 +1086,7 @@ describe("routines as files", () => {
   test("files of the earlier formats are still read", () => {
     const read = readPack(JSON.stringify({ format: "guitauri-routines/1", routines: [{ name: "Old", items: [{ kind: "timed" }] }] }));
     expect("error" in read ? null : read.routines[0]).toMatchObject({ name: "Old", goals: [] });
-    for (const format of [2, 3, 4, 5, 6].map((number) => `guitauri-routines/${number}`)) {
+    for (const format of [2, 3, 4, 5, 6, 7].map((number) => `guitauri-routines/${number}`)) {
       const earlier = readPack(JSON.stringify({ format, routines: [song] }));
       expect("error" in earlier ? null : earlier.routines[0]).toMatchObject({ name: "Week two" });
     }
@@ -1071,7 +1111,7 @@ describe("routines as files", () => {
     expect(readPack("null")).toEqual({ error: "notPack" });
     expect(readPack(JSON.stringify({ routines: [song] }))).toEqual({ error: "notPack" });
     expect(readPack(JSON.stringify({ format: "someone-else/1", routines: [song] }))).toEqual({ error: "notPack" });
-    expect(readPack(JSON.stringify({ format: "guitauri-routines/8", routines: [song] }))).toEqual({ error: "newer" });
+    expect(readPack(JSON.stringify({ format: "guitauri-routines/9", routines: [song] }))).toEqual({ error: "newer" });
     expect(readPack(JSON.stringify({ format: PACK_FORMAT, routines: [] }))).toEqual({ error: "empty" });
     expect(readPack(JSON.stringify({ format: PACK_FORMAT }))).toEqual({ error: "empty" });
     expect(readPack(" ".repeat(MAX_PACK_SIZE + 1))).toEqual({ error: "tooLarge" });

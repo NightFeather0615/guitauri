@@ -291,6 +291,11 @@ export function bestStrum(records: readonly PracticeRecord[], source: string): n
   return tempos.length === 0 ? null : Math.max(...tempos);
 }
 
+/** The tempo a pattern was strummed at last, whether or not that run went to the end, or null. */
+export function lastStrumTempo(records: readonly PracticeRecord[], source: string): number | null {
+  return strumPatterns(records).find((record) => record.source === source)?.bpm ?? null;
+}
+
 /** The patterns that were strummed, most lately practised first. */
 export function strumPatterns(records: readonly PracticeRecord[]): StrumRecord[] {
   const latest = new Map<string, StrumRecord>();

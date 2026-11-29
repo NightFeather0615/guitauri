@@ -15,15 +15,16 @@ import { type Brought, newId, readRoutines, type Routine } from "./routine";
  * to count changes between, 4 the checks of chords and goals for a speed,
  * 5 checks in a fingering of one's own and chords left to the player, 6
  * the metre of a metronome and progressions of chords, 7 strumming and
- * tuning.
+ * tuning, 8 strumming at a tempo left to the player.
  */
-export const PACK_FORMAT = "guitauri-routines/7";
+export const PACK_FORMAT = "guitauri-routines/8";
 
 const FAMILY = "guitauri-routines/";
 
 /** The formats that are read: this one and those before it, which it holds. */
 const READ = new Set([
   PACK_FORMAT,
+  "guitauri-routines/7",
   "guitauri-routines/6",
   "guitauri-routines/5",
   "guitauri-routines/4",

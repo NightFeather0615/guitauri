@@ -3,6 +3,7 @@ import {
   bestChanges,
   bestSpeed,
   bestStrum,
+  lastStrumTempo,
   strumSource,
   TUNING_SOURCE,
   changesSource,
@@ -254,7 +255,7 @@ function settle(planned: Planned[], records: readonly PracticeRecord[], now: num
   });
 }
 
-function planItem(item: RoutineItem, before: readonly PracticeRecord[]): Planned {
+function planItem(item: RoutineItem, before: readonly PracticeRecord[], records: readonly PracticeRecord[]): Planned {
   const kept = {
     id: item.id,
     title: item.title,
@@ -289,18 +290,22 @@ function planItem(item: RoutineItem, before: readonly PracticeRecord[]): Planned
     };
   }
   if (item.kind === "strum") {
-    const { pattern, beats, bpm, bars } = item;
+    const { pattern, beats, bars } = item;
+    const source = strumSource(pattern, beats);
+    // A tempo left to the player begins where the pattern was strummed last,
+    // today as well; never strummed, it is left as the strumming screen has it.
+    const bpm = item.bpm ?? lastStrumTempo(records, source);
     return {
       ...kept,
-      source: strumSource(pattern, beats),
+      source,
       mode: "strum",
       speed: 100,
       loop: false,
       pattern,
       beats,
-      bpm,
+      ...(bpm === null ? {} : { bpm }),
       bars,
-      detail: { key: "plan.strumAt", params: { bpm, bars } },
+      detail: item.bpm === null ? { key: "plan.strumOwn", params: { bars } } : { key: "plan.strumAt", params: { bpm: item.bpm, bars } },
     };
   }
   if (item.kind === "tuning") {
@@ -341,7 +346,7 @@ export function planFromRoutine(
 ): PlanItem[] {
   const before = records.filter((record) => dayOf(record.startedAt) !== dayOf(now));
   return settle(
-    routine.items.map((item) => planItem(item, before)),
+    routine.items.map((item) => planItem(item, before, records)),
     records,
     now,
   );

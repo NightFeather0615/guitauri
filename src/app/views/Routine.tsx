@@ -386,13 +386,8 @@ function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: Rout
 
       {item.kind === "strum" && (
         <div class="row" style={{ alignItems: "flex-end" }}>
-          <PatternFields
-            id={id}
-            pattern={item.pattern}
-            beats={item.beats}
-            bpm={item.bpm}
-            onChange={(next) => onChange({ ...item, ...next })}
-          />
+          <PatternFields id={id} pattern={item.pattern} beats={item.beats} onChange={(next) => onChange({ ...item, ...next })} />
+          {item.bpm !== null && <TempoField id={id} bpm={item.bpm} onChange={(bpm) => onChange({ ...item, bpm })} />}
           <label class="field vertical" style={{ flexBasis: "90px" }}>
             {t("strum.bars")}
             <input
@@ -407,6 +402,21 @@ function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: Rout
             />
           </label>
         </div>
+      )}
+
+      {item.kind === "strum" && (
+        <label class="row check">
+          <input
+            type="checkbox"
+            id={`${id}-own-tempo`}
+            checked={item.bpm === null}
+            onChange={(event) => onChange({ ...item, bpm: event.currentTarget.checked ? null : STRUM_BPM.first })}
+          />
+          <span class="grow">
+            {t("routine.chooseTempo")}
+            <span class="small muted"> {t("routine.chooseTempoNote")}</span>
+          </span>
+        </label>
       )}
 
       {item.kind === "tuning" && (
@@ -490,21 +500,19 @@ function ItemForm({ item, onChange }: { item: RoutineItem; onChange: (next: Rout
 
 /**
  * What a strumming pattern is set by, for an item or a goal: the strokes as
- * they are written, the beats of the bar, and the tempo. A pattern that
- * does not read is not taken, and the field says so.
+ * they are written and the beats of the bar. A pattern that does not read
+ * is not taken, and the field says so.
  */
 function PatternFields({
   id,
   pattern,
   beats,
-  bpm,
   onChange,
 }: {
   id: string;
   pattern: string;
   beats: number;
-  bpm: number;
-  onChange: (next: { pattern: string; beats: number; bpm: number }) => void;
+  onChange: (next: { pattern: string; beats: number }) => void;
 }) {
   const wrong = useSignal(false);
   /** Takes the strokes and beats if they make a pattern together. */
@@ -512,7 +520,7 @@ function PatternFields({
     const read = readPattern(written, inBeats);
     wrong.value = read === undefined;
     if (read !== undefined) {
-      onChange({ pattern: patternText(read), beats: read.beats, bpm });
+      onChange({ pattern: patternText(read), beats: read.beats });
     }
   };
   return (
@@ -546,21 +554,25 @@ function PatternFields({
           onChange={(event) => take(pattern, clamp(event.currentTarget.value, 1, MAX_BEATS, beats))}
         />
       </label>
-      <label class="field vertical" style={{ flexBasis: "90px" }}>
-        {t("setup.bpm")}
-        <input
-          id={`${id}-bpm`}
-          type="number"
-          min={STRUM_BPM.least}
-          max={STRUM_BPM.most}
-          step="5"
-          value={bpm}
-          onChange={(event) =>
-            onChange({ pattern, beats, bpm: clamp(event.currentTarget.value, STRUM_BPM.least, STRUM_BPM.most, bpm) })
-          }
-        />
-      </label>
     </>
+  );
+}
+
+/** The tempo a pattern is strummed at, for an item or a goal. */
+function TempoField({ id, bpm, onChange }: { id: string; bpm: number; onChange: (bpm: number) => void }) {
+  return (
+    <label class="field vertical" style={{ flexBasis: "90px" }}>
+      {t("setup.bpm")}
+      <input
+        id={`${id}-bpm`}
+        type="number"
+        min={STRUM_BPM.least}
+        max={STRUM_BPM.most}
+        step="5"
+        value={bpm}
+        onChange={(event) => onChange(clamp(event.currentTarget.value, STRUM_BPM.least, STRUM_BPM.most, bpm))}
+      />
+    </label>
   );
 }
 
@@ -651,13 +663,15 @@ function GoalsField({ goals, onChange }: { goals: Goal[]; onChange: (next: Goal[
               ) : goal.kind === "speed" ? (
                 <SpeedGoalFields goal={goal} index={i} onChange={put} />
               ) : goal.kind === "strum" ? (
-                <PatternFields
-                  id={`goal-${i}`}
-                  pattern={goal.pattern}
-                  beats={goal.beats}
-                  bpm={goal.bpm}
-                  onChange={(next) => put({ ...(goal satisfies StrumGoal), ...next })}
-                />
+                <>
+                  <PatternFields
+                    id={`goal-${i}`}
+                    pattern={goal.pattern}
+                    beats={goal.beats}
+                    onChange={(next) => put({ ...(goal satisfies StrumGoal), ...next })}
+                  />
+                  <TempoField id={`goal-${i}`} bpm={goal.bpm} onChange={(bpm) => put({ ...(goal satisfies StrumGoal), bpm })} />
+                </>
               ) : (
                 <label class="field vertical grow">
                   {t("routine.goalLabel")}

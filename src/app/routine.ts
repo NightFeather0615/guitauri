@@ -99,7 +99,11 @@ export interface StrumItem extends ItemBase {
   /** The pattern as it is written, a character to a place, and the beats of its bar. */
   pattern: string;
   beats: number;
-  bpm: number;
+  /**
+   * Beats a minute, or null when the tempo is the player's to choose each
+   * time: it then begins where the pattern was strummed last.
+   */
+  bpm: number | null;
   /** Bars a run of it lasts. */
   bars: number;
 }
@@ -419,7 +423,8 @@ function readItem(value: unknown, taken: Set<string>): RoutineItem | null {
           ...base(3),
           kind: "strum",
           ...strokes,
-          bpm: whole(fields.bpm, STRUM_BPM.least, STRUM_BPM.most, STRUM_BPM.first),
+          // Left out, the tempo is the first one; only stated as none is it the player's.
+          bpm: fields.bpm === null ? null : whole(fields.bpm, STRUM_BPM.least, STRUM_BPM.most, STRUM_BPM.first),
           bars: whole(fields.bars, STRUM_BARS.least, STRUM_BARS.most, STRUM_BARS.first),
         };
   }

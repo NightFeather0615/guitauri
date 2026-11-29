@@ -320,7 +320,9 @@ kinds:
 *   **Chord changes**: two chords, the time to count for, and loose or strict
     judging.
 *   **Strumming**: a pattern, the beats of its bar, a tempo and the bars of
-    a run.
+    a run. The tempo can be left to the player: the item then opens at the
+    tempo the pattern was strummed at last, and before it ever was, at the
+    one the strumming screen is set to.
 *   **Tuning**: the six strings, each to within so many cents.
 *   **Timed practice**: anything the app cannot judge, such as strumming along
     with a song or an exercise for the fretting hand. A timer runs for the
@@ -405,11 +407,11 @@ player.
 
 A course is exported on its own screen, into one file with all its parts.
 
-The file is plain data, marked `"format": "guitauri-routines/7"`:
+The file is plain data, marked `"format": "guitauri-routines/8"`:
 
 ```json
 {
-  "format": "guitauri-routines/7",
+  "format": "guitauri-routines/8",
   "course": "First steps",
   "routines": [
     {
@@ -477,7 +479,7 @@ The fields, all optional but those marked:
 
 | Where | Field | What it holds |
 | --- | --- | --- |
-| File | `format` | Required: `guitauri-routines/7`. |
+| File | `format` | Required: `guitauri-routines/8`. |
 | | `course` | The course of every routine that names none. |
 | | `routines` | Required: 1 to 50 routines. |
 | Routine | `name`, `course` | Up to 120 characters each. |
@@ -506,6 +508,7 @@ The fields, all optional but those marked:
 | | `beats` | For `timed`: beats to a bar of it, 1 to 12; 4 if not given. |
 | | `pattern` | For `strum`, required: a character to a place. |
 | | `beats`, `bpm`, `bars` | For `strum`: 1 to 12, 40 to 200, 1 to 64. |
+| | `bpm` | For `strum`, `null`: the player chooses the tempo. |
 | | `cents` | For `tuning`: 2 to 25; 5 if not given. |
 
 The kinds of items are `piece`, `changes`, `strum`, `tuning` and `timed`. A
@@ -556,7 +559,8 @@ A file may come from anyone, so reading one is strict:
     goals, the second fewer chords, the third neither checks of chords nor
     goals for a speed, the fourth neither checks in other fingerings nor
     chords left to the player, the fifth neither a metre for a metronome
-    nor progressions of chords, the sixth neither strumming nor tuning.
+    nor progressions of chords, the sixth neither strumming nor tuning, the
+    seventh no strumming at a tempo left to the player.
 *   Nothing in a file comes ticked off: a file is a plan to follow, and what
     someone made of it stays with them.
 *   Everything read gets new ids, so an imported routine never replaces one

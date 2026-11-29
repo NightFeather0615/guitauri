@@ -54,7 +54,7 @@ test.skipIf(path === undefined)("the file is read as it stands", () => {
           : item.kind === "changes"
             ? item.chords.join(" - ")
             : item.kind === "strum"
-              ? `${item.pattern} in ${item.beats} at ${item.bpm}`
+              ? `${item.pattern} in ${item.beats} at ${item.bpm ?? "a tempo of the player's own"}`
               : item.title;
       console.log(`  ${item.minutes} min  ${item.kind}  ${what}`);
     }
