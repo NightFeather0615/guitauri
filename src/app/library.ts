@@ -96,26 +96,37 @@ interface StoredFile {
 
 const STORE = "scores";
 
+/** Where the audio of recordings is kept, each with the piece it goes with. */
+const RECORDINGS = "recordings";
+
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("guitauri", 1);
+    // The second version added the recordings.
+    const request = indexedDB.open("guitauri", 2);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore(STORE, { keyPath: "id" });
+      const database = request.result;
+      if (!database.objectStoreNames.contains(STORE)) {
+        database.createObjectStore(STORE, { keyPath: "id" });
+      }
+      if (!database.objectStoreNames.contains(RECORDINGS)) {
+        database.createObjectStore(RECORDINGS, { keyPath: "id" }).createIndex("piece", "piece");
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
 }
 
-/** Runs one request against the store of imported scores. */
+/** Runs one request against a store, that of imported scores unless another is named. */
 async function withStore<T>(
   mode: IDBTransactionMode,
   run: (store: IDBObjectStore) => IDBRequest<T>,
+  name = STORE,
 ): Promise<T> {
   const database = await openDatabase();
   try {
     return await new Promise<T>((resolve, reject) => {
-      const request = run(database.transaction(STORE, mode).objectStore(STORE));
+      const request = run(database.transaction(name, mode).objectStore(name));
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -148,6 +159,42 @@ export async function addFile(name: string, bytes: ArrayBuffer): Promise<Piece> 
 
 export async function removeFile(id: string): Promise<void> {
   await withStore("readwrite", (store) => store.delete(id));
+  await removeAudio(id);
+}
+
+/** One file of audio that goes with a piece: a recording of it, or a stem of one. */
+export interface StoredAudio {
+  id: string;
+  /** The id of the piece. */
+  piece: string;
+  /** What the file was called, without its ending. */
+  name: string;
+  addedAt: number;
+  data: Blob;
+}
+
+/** The audio that goes with a piece, in the order it was added. */
+export async function listAudio(piece: string): Promise<StoredAudio[]> {
+  const found = await withStore<StoredAudio[]>(
+    "readonly",
+    (store) => store.index("piece").getAll(piece),
+    RECORDINGS,
+  );
+  return found.sort((a, b) => a.addedAt - b.addedAt || a.name.localeCompare(b.name));
+}
+
+/** Keeps audio with a piece. */
+export async function addAudio(piece: string, name: string, data: Blob): Promise<StoredAudio> {
+  const stored: StoredAudio = { id: crypto.randomUUID(), piece, name, addedAt: Date.now(), data };
+  await withStore("readwrite", (store) => store.put(stored), RECORDINGS);
+  return stored;
+}
+
+/** Removes all audio that goes with a piece. */
+export async function removeAudio(piece: string): Promise<void> {
+  for (const one of await listAudio(piece)) {
+    await withStore("readwrite", (store) => store.delete(one.id), RECORDINGS);
+  }
 }
 
 function parse(bytes: Uint8Array): alphaTab.model.Score {

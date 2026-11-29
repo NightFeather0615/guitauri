@@ -9,6 +9,7 @@ import { batch, type Signal, signal } from "@preact/signals";
 import { type Capture, type ChannelChoice, encodeWav, listInputs, startCapture } from "../audio";
 import { BackingRender, type BackingRequest } from "../backing";
 import { chordPitches, chordVoicings, findChord } from "../chords";
+import { align } from "../dsp/align";
 import { Analyzer, type Frame } from "../dsp/analyzer";
 import { ChangeCounter } from "../dsp/changes";
 import { midiToName } from "../dsp/notes";
@@ -26,7 +27,7 @@ import { Tuner, type TunerReading, TuningCheck } from "../dsp/tuner";
 import type { MatchKind } from "../dsp/verifier";
 import { measureLatency, Metronome, playClick } from "../metronome";
 import { DEFAULT_SPEED_RULE, nextSpeed, type PassPlan, planPass, summarize } from "../plan";
-import { type BarInfo, barsOf, extractSteps, type Step } from "../score";
+import { type BarInfo, barsOf, extractSteps, type Step, TICKS_PER_QUARTER, writtenNotes } from "../score";
 import { download } from "./download";
 import {
   changesSource,
@@ -38,7 +39,8 @@ import {
   TUNING_SOURCE,
 } from "./history";
 import type { Message } from "./i18n";
-import { loadScore, type Piece } from "./library";
+import { addAudio, listAudio, loadScore, type Piece, removeAudio } from "./library";
+import { audioAmong, readKept, type Recording, segmentOf, type Stem, stemNames, writeKept } from "./recording";
 import { timedSource } from "./routine";
 import { type Judging, judgingFor, loadSettings, saveSettings, type Settings } from "./settings";
 
@@ -231,8 +233,10 @@ export const pieceError = signal<Message | null>(null);
 export async function openPiece(opened: Piece): Promise<void> {
   endPractice();
   endChanges();
+  stopAudition();
   try {
     const loaded = await loadScore(opened.id);
+    mixed = null;
     batch(() => {
       piece.value = opened;
       score.value = loaded;
@@ -240,7 +244,10 @@ export async function openPiece(opened: Piece): Promise<void> {
       bars.value = barsOf(loaded);
       steps.value = extractSteps(loaded, 0);
       pieceError.value = null;
+      recording.value = null;
+      recordingError.value = null;
     });
+    await loadRecording(opened.id);
   } catch (error) {
     pieceError.value = { key: "piece.failed", params: { reason: reasonOf(error) } };
   }
@@ -280,6 +287,11 @@ export interface PracticeConfig {
   backing: boolean;
   /** Tempo mode: whether the track that is practised plays along. */
   guide: boolean;
+  /**
+   * Tempo mode: whether the recording of the piece plays along, in place of
+   * its tracks. A pass then runs at the tempo of the recording.
+   */
+  recording: boolean;
 }
 
 /** How one step went. */
@@ -408,7 +420,7 @@ function loadSoundFont(): Promise<Uint8Array> {
 
 /** The tracks that play along in a session set up as `set`. */
 function heardTracks(set: PracticeConfig): number[] {
-  if (set.mode !== "tempo") {
+  if (set.mode !== "tempo" || set.recording) {
     return [];
   }
   const tracks = score.value?.tracks ?? [];
@@ -429,13 +441,19 @@ async function renderBacking(request: Omit<BackingRequest, "soundFont">): Promis
   return buffer;
 }
 
+/** The tempo of a pass at `speed`: with the recording, the tempo that runs at. */
+function tempoOf(set: PracticeConfig, speed: number): number {
+  const placed = set.recording ? recording.value?.placement : null;
+  return placed != null ? placed.bpm : (scoreTempo() * speed) / 100;
+}
+
 /** What names the backing of a pass at `speed`, or null if nothing plays along. */
 function backingKey(set: PracticeConfig, speed: number): string | null {
   const tracks = heardTracks(set);
   if (piece.value === null || capture === null || tracks.length === 0) {
     return null;
   }
-  return [piece.value.id, tracks.join("+"), set.from, set.to, (scoreTempo() * speed) / 100, capture.sampleRate].join("|");
+  return [piece.value.id, tracks.join("+"), set.from, set.to, tempoOf(set, speed), capture.sampleRate].join("|");
 }
 
 /** The backing of a pass at `speed`, rendered now unless it is there. */
@@ -456,7 +474,7 @@ function backingFor(set: PracticeConfig, speed: number): Promise<AudioBuffer | n
     tracks: heardTracks(set),
     from: set.from,
     to: set.to,
-    bpm: (scoreTempo() * speed) / 100,
+    bpm: tempoOf(set, speed),
     sampleRate: capture.sampleRate,
   };
   const entry: Backing = { made: rendering.then(() => renderBacking(request)), buffer: null };
@@ -500,8 +518,14 @@ function describeTimed(result: TimedResult): Outcome {
 }
 
 /** Starts a session on the open piece. Returns false if it could not. */
-export async function startPractice(wanted: PracticeConfig): Promise<boolean> {
+export async function startPractice(requested: PracticeConfig): Promise<boolean> {
+  // With the recording, a pass runs at the tempo of the recording and no other.
+  const wanted: PracticeConfig =
+    requested.mode === "tempo" && requested.recording && recordingReady()
+      ? { ...requested, speed: 100, autoSpeed: false }
+      : { ...requested, recording: false };
   stopRun();
+  stopAudition();
   endChanges();
   endTimed();
   endStrum();
@@ -519,10 +543,10 @@ export async function startPractice(wanted: PracticeConfig): Promise<boolean> {
   }
   const mine = ++asked;
   backingError.value = null;
-  if (heardTracks(wanted).length > 0) {
+  if (wanted.recording || heardTracks(wanted).length > 0) {
     preparingBacking.value = true;
     try {
-      await backingFor(wanted, wanted.speed);
+      await (wanted.recording ? recordingMix() : backingFor(wanted, wanted.speed));
     } catch (error) {
       // Without it, the session is still worth having.
       backingError.value = { key: "practice.backingFailed", params: { reason: reasonOf(error) } };
@@ -584,7 +608,7 @@ function beginPass(speed: number, start: number): void {
     return;
   }
   const context = capture.context;
-  const plan = planPass(steps.value, bars.value, config.from, config.to, (scoreTempo() * speed) / 100);
+  const plan = planPass(steps.value, bars.value, config.from, config.to, tempoOf(config, speed));
   const downbeat = start + plan.countIn;
   const latency = latencySeconds();
   judging = currentJudging();
@@ -607,6 +631,11 @@ function beginPass(speed: number, start: number): void {
     backingLevel.gain.value = settings.value.backingVolume;
     backing.connect(backingLevel).connect(output);
     backing.start(downbeat);
+  }
+  if (config.recording) {
+    const playing = playRecording(output, downbeat, config.from, plan.duration);
+    backing = playing?.source ?? null;
+    backingLevel = playing?.level ?? null;
   }
   if (config.loop && config.autoSpeed) {
     // The pass after this one may be faster: have that ready as well.
@@ -869,6 +898,367 @@ function onBlock(block: Float32Array, time: number): void {
       finishPass(going);
     }
   }
+}
+
+// --- A recording to play along to --------------------------------------------
+
+/** The recording that goes with the open piece, or null without one. */
+export const recording = signal<Recording | null>(null);
+/** What is being done with it that takes a while, or null. */
+export const recordingBusy = signal<Message | null>(null);
+export const recordingError = signal<Message | null>(null);
+/** Whether a stretch of the recording is playing with clicks, to check its place by ear. */
+export const auditioning = signal(false);
+
+/** The sample rate recordings are read at while nothing is listening. */
+const PLAYBACK_RATE = 48000;
+
+/** Seconds over which a stretch of the recording fades at its end. */
+const RECORDING_FADE = 0.03;
+
+/** Bars that are played to check the place of the recording by ear. */
+const AUDITION_BARS = 4;
+
+/** The stems that are heard, mixed, and what names that mix. */
+let mixed: { key: string; buffer: AudioBuffer } | null = null;
+
+const recordingRate = () => capture?.sampleRate ?? PLAYBACK_RATE;
+
+function mixKey(stems: readonly Stem[]): string {
+  return [piece.value?.id, recordingRate(), ...stems.filter((stem) => stem.on).map((stem) => stem.id)].join("|");
+}
+
+/** Lets the page show what it was told before something long begins. */
+const shown = () => new Promise((turn) => setTimeout(turn, 30));
+
+/** Adds audio up, at whatever length the longest of it has. */
+class Mixer {
+  buffer: AudioBuffer | null = null;
+
+  add(audio: AudioBuffer): void {
+    if (this.buffer === null || audio.length > this.buffer.length) {
+      const longer = new AudioBuffer({ numberOfChannels: 2, length: audio.length, sampleRate: audio.sampleRate });
+      if (this.buffer !== null) {
+        longer.copyToChannel(this.buffer.getChannelData(0), 0);
+        longer.copyToChannel(this.buffer.getChannelData(1), 1);
+      }
+      this.buffer = longer;
+    }
+    for (let channel = 0; channel < 2; channel++) {
+      const into = this.buffer.getChannelData(channel);
+      const from = audio.getChannelData(Math.min(channel, audio.numberOfChannels - 1));
+      for (let i = 0; i < from.length; i++) {
+        into[i] += from[i];
+      }
+    }
+  }
+}
+
+async function decodeAudio(data: Blob): Promise<AudioBuffer> {
+  return new OfflineAudioContext(2, 1, recordingRate()).decodeAudioData(await data.arrayBuffer());
+}
+
+/** Reads what is kept of the recording of a piece. */
+async function loadRecording(id: string): Promise<void> {
+  const stored = await listAudio(id);
+  if (piece.value?.id !== id) {
+    return;
+  }
+  const kept = readKept(id);
+  const names = stemNames(stored.map((one) => one.name));
+  recording.value =
+    stored.length === 0
+      ? null
+      : {
+          stems: stored.map((one, i) => ({ id: one.id, name: names[i], on: !kept.off.includes(one.id) })),
+          placement: kept.placement,
+        };
+}
+
+function keepRecording(next: Recording | null): void {
+  recording.value = next;
+  if (piece.value !== null) {
+    writeKept(piece.value.id, next);
+  }
+}
+
+/** The stems that are switched on, mixed; made now unless it is there. */
+async function recordingMix(): Promise<AudioBuffer | null> {
+  const opened = piece.value;
+  const current = recording.value;
+  if (opened === null || current === null) {
+    return null;
+  }
+  const key = mixKey(current.stems);
+  if (mixed?.key === key) {
+    return mixed.buffer;
+  }
+  const on = new Set(current.stems.filter((stem) => stem.on).map((stem) => stem.id));
+  const mixer = new Mixer();
+  for (const one of await listAudio(opened.id)) {
+    if (on.has(one.id)) {
+      mixer.add(await decodeAudio(one.data));
+    }
+  }
+  if (mixer.buffer !== null) {
+    mixed = { key, buffer: mixer.buffer };
+  }
+  return mixer.buffer;
+}
+
+/**
+ * Looks for the score in the recording: in all of its stems together, also
+ * those that are switched off, as the more there is to hear the surer it is.
+ */
+async function placeRecording(all: AudioBuffer | null): Promise<void> {
+  const opened = piece.value;
+  const current = recording.value;
+  const written = score.value;
+  if (opened === null || current === null || written === null) {
+    return;
+  }
+  recordingBusy.value = { key: "recording.placing" };
+  await shown();
+  let audio = all;
+  if (audio === null) {
+    const mixer = new Mixer();
+    for (const one of await listAudio(opened.id)) {
+      mixer.add(await decodeAudio(one.data));
+    }
+    audio = mixer.buffer;
+  }
+  if (audio === null || piece.value !== opened) {
+    return;
+  }
+  const left = audio.getChannelData(0);
+  const right = audio.getChannelData(1);
+  const mono = new Float32Array(audio.length);
+  for (let i = 0; i < mono.length; i++) {
+    mono[i] = (left[i] + right[i]) / 2;
+  }
+  const found = align(mono, audio.sampleRate, writtenNotes(written, trackIndex.value), scoreTempo());
+  if (found === null) {
+    recordingError.value = { key: "recording.notPlaced" };
+  }
+  keepRecording({ ...current, placement: found === null ? null : { ...found, byHand: false } });
+}
+
+/**
+ * Takes audio for the open piece: files of audio, or ZIP archives of them.
+ * Each is kept as a stem, and the score is looked for in all of them
+ * together. Returns whether anything was added.
+ */
+export async function addRecording(files: readonly File[]): Promise<boolean> {
+  const opened = piece.value;
+  if (opened === null || recordingBusy.value !== null) {
+    return false;
+  }
+  stopAudition();
+  recordingError.value = null;
+  recordingBusy.value = { key: "recording.reading" };
+  let added = 0;
+  try {
+    const offered = await audioAmong(files);
+    if (offered.length === 0) {
+      recordingError.value = { key: "recording.noAudio" };
+      return false;
+    }
+    // Every stem there was before is heard again along with the new ones.
+    const mixer = new Mixer();
+    const before = await listAudio(opened.id);
+    for (const one of before) {
+      mixer.add(await decodeAudio(one.data));
+    }
+    for (const one of offered) {
+      const data = await one.data();
+      let audio: AudioBuffer;
+      try {
+        audio = await decodeAudio(data);
+      } catch (error) {
+        recordingError.value = { key: "recording.unreadable", params: { name: one.name, reason: reasonOf(error) } };
+        continue;
+      }
+      await addAudio(opened.id, one.name.replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, ""), data);
+      mixer.add(audio);
+      added++;
+    }
+    if (added === 0 || piece.value !== opened) {
+      return false;
+    }
+    const kept = readKept(opened.id);
+    const stored = await listAudio(opened.id);
+    const names = stemNames(stored.map((one) => one.name));
+    const stems = stored.map((one, i) => ({ id: one.id, name: names[i], on: !kept.off.includes(one.id) }));
+    recording.value = { stems, placement: null };
+    if (mixer.buffer !== null && stems.every((stem) => stem.on)) {
+      mixed = { key: mixKey(stems), buffer: mixer.buffer };
+    }
+    await placeRecording(mixer.buffer);
+    return true;
+  } catch (error) {
+    recordingError.value = { key: "recording.failed", params: { reason: reasonOf(error) } };
+    return added > 0;
+  } finally {
+    recordingBusy.value = null;
+  }
+}
+
+/** Looks for the score in the recording once more, as after choosing another track. */
+export async function findRecording(): Promise<void> {
+  if (recordingBusy.value !== null || recording.value === null) {
+    return;
+  }
+  stopAudition();
+  recordingError.value = null;
+  try {
+    await placeRecording(null);
+  } catch (error) {
+    recordingError.value = { key: "recording.failed", params: { reason: reasonOf(error) } };
+  } finally {
+    recordingBusy.value = null;
+  }
+}
+
+/** Sets by hand where in the recording the first bar begins, in seconds. */
+export function setRecordingOffset(offset: number): void {
+  const current = recording.value;
+  if (current === null || !Number.isFinite(offset)) {
+    return;
+  }
+  stopAudition();
+  const placed = current.placement ?? { bpm: scoreTempo(), offset: 0, drift: 0, standsOut: 0, byHand: true };
+  keepRecording({ ...current, placement: { ...placed, offset, byHand: true } });
+}
+
+/** Switches a stem of the recording on or off. */
+export function toggleStem(id: string): void {
+  const current = recording.value;
+  if (current === null) {
+    return;
+  }
+  stopAudition();
+  keepRecording({
+    ...current,
+    stems: current.stems.map((stem) => (stem.id === id ? { ...stem, on: !stem.on } : stem)),
+  });
+}
+
+/** Removes the recording of the open piece, audio and all. */
+export async function removeRecording(): Promise<void> {
+  const opened = piece.value;
+  if (opened === null) {
+    return;
+  }
+  stopPractice();
+  stopAudition();
+  mixed = null;
+  keepRecording(null);
+  await removeAudio(opened.id);
+}
+
+/** Whether a session can have the recording play along. */
+function recordingReady(): boolean {
+  const current = recording.value;
+  return current !== null && current.placement !== null && current.stems.some((stem) => stem.on);
+}
+
+/**
+ * Plays the recording for a stretch of the score that begins at bar `from`
+ * and lasts `seconds`, the stretch beginning at `when` on the clock of
+ * `output`. Returns what plays, or null when the recording has nothing there.
+ */
+function playRecording(
+  output: AudioNode,
+  when: number,
+  from: number,
+  seconds: number,
+): { source: AudioBufferSourceNode; level: GainNode } | null {
+  const placed = recording.value?.placement;
+  const bar = bars.value[from];
+  if (placed == null || mixed === null || bar === undefined) {
+    return null;
+  }
+  const part = segmentOf(placed, bar.tick / TICKS_PER_QUARTER, seconds, mixed.buffer.duration);
+  if (part.length <= 0) {
+    return null;
+  }
+  const context = output.context;
+  const source = context.createBufferSource();
+  source.buffer = mixed.buffer;
+  const fade = context.createGain();
+  const ends = when + part.delay + part.length;
+  fade.gain.setValueAtTime(1, Math.max(when, ends - RECORDING_FADE));
+  fade.gain.linearRampToValueAtTime(0, ends);
+  const level = context.createGain();
+  level.gain.value = settings.value.backingVolume;
+  source.connect(fade).connect(level).connect(output);
+  source.start(when + part.delay, part.from, part.length);
+  return { source, level };
+}
+
+/** What a check by ear plays through, and what ends it. */
+let audition: { context: AudioContext; own: boolean; output: GainNode; timer: number } | null = null;
+
+/** Ends the check by ear. */
+export function stopAudition(): void {
+  if (audition === null) {
+    return;
+  }
+  window.clearTimeout(audition.timer);
+  audition.output.disconnect();
+  if (audition.own) {
+    void audition.context.close();
+  }
+  audition = null;
+  auditioning.value = false;
+}
+
+/**
+ * Plays a few bars of the recording from bar `from`, with a click on every
+ * beat where the score has it. If the clicks fall on the beat of the music,
+ * the recording is in its place.
+ */
+export async function auditionRecording(from: number): Promise<void> {
+  stopAudition();
+  if (running || recordingBusy.value !== null || !recordingReady()) {
+    return;
+  }
+  recordingError.value = null;
+  recordingBusy.value = { key: "practice.preparingBacking" };
+  try {
+    await shown();
+    await recordingMix();
+  } catch (error) {
+    recordingError.value = { key: "recording.failed", params: { reason: reasonOf(error) } };
+    return;
+  } finally {
+    recordingBusy.value = null;
+  }
+  const placed = recording.value?.placement;
+  if (placed == null || mixed === null || running) {
+    return;
+  }
+  const own = capture === null;
+  const context = capture?.context ?? new AudioContext({ sampleRate: PLAYBACK_RATE });
+  await context.resume();
+  const to = Math.min(bars.value.length - 1, from + AUDITION_BARS - 1);
+  const plan = planPass([], bars.value, from, to, placed.bpm);
+  const output = context.createGain();
+  output.connect(context.destination);
+  const begins = context.currentTime + 0.2;
+  for (const click of plan.clicks) {
+    if (click.offset >= 0) {
+      playClick(output, begins + click.offset, click.accent ? "accent" : "beat");
+    }
+  }
+  playRecording(output, begins, from, plan.duration);
+  audition = {
+    context,
+    own,
+    output,
+    timer: window.setTimeout(stopAudition, (plan.duration + 0.4) * 1000),
+  };
+  auditioning.value = true;
 }
 
 // --- Counting chord changes --------------------------------------------------
@@ -1752,6 +2142,16 @@ function buildReport(recorded: Take, note: string) {
       // The tracks that played along, by their place in the score.
       playedAlong: config === null ? [] : heardTracks(config).map((index) => index + 1),
       playedAlongVolume: settings.value.backingVolume,
+      // The recording that played along: its stems, its tempo, and where in
+      // it the first bar begins.
+      recording:
+        config?.recording && recording.value !== null
+          ? {
+              stems: recording.value.stems.filter((stem) => stem.on).map((stem) => stem.name),
+              bpm: recording.value.placement?.bpm ?? null,
+              firstBarAtSeconds: recording.value.placement?.offset ?? null,
+            }
+          : null,
       passes: all.map((one) => ({
         speedPercent: one.speed,
         bpm: round(one.plan.bpm, 2),

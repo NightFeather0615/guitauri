@@ -11,6 +11,7 @@ import {
   history,
   openPiece,
   piece,
+  recording,
 } from "./engine";
 import { changesPairs, strumPatterns } from "./history";
 import { BUILT_IN, builtIn, listFiles, type Piece } from "./library";
@@ -112,6 +113,8 @@ export interface Choice {
   /** Tempo mode: whether the other tracks play along, and the part itself. */
   backing: boolean;
   guide: boolean;
+  /** Tempo mode: whether the recording of the piece plays along instead. */
+  recording: boolean;
 }
 
 export const choice = signal<Choice>({
@@ -124,6 +127,7 @@ export const choice = signal<Choice>({
   click: true,
   backing: false,
   guide: false,
+  recording: false,
 });
 
 export function choose(patch: Partial<Choice>): void {
@@ -365,7 +369,13 @@ async function follow(): Promise<void> {
   }
   await openPiece(wanted);
   batch(() => {
-    choose({ from: 0, to: Math.max(0, bars.value.length - 1), ...pending });
+    // A piece that has a recording is played along to it, unless told otherwise.
+    choose({
+      from: 0,
+      to: Math.max(0, bars.value.length - 1),
+      recording: recording.value?.placement != null,
+      ...pending,
+    });
     pending = {};
   });
 }

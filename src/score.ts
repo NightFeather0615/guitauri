@@ -1,5 +1,6 @@
 import type { model } from "@coderline/alphatab";
 import { midiToName } from "./dsp/notes";
+import type { WrittenNote } from "./dsp/align";
 import type { Target } from "./dsp/verifier";
 
 /** Ticks per quarter note in alphaTab's timing. */
@@ -89,4 +90,36 @@ export function extractSteps(score: model.Score, trackIndex: number): Step[] {
     }
   }
   return steps;
+}
+
+/**
+ * Lists every note of a track with when it sounds, in quarter notes from
+ * the first bar, to lay a recording against. Like the steps, it has every
+ * bar once. Dead notes are left out; a tied note is there, as it sounds on,
+ * but not struck.
+ */
+export function writtenNotes(score: model.Score, trackIndex: number): WrittenNote[] {
+  const notes: WrittenNote[] = [];
+  for (const staff of score.tracks[trackIndex]?.staves ?? []) {
+    if (staff.isPercussion) {
+      continue;
+    }
+    for (const bar of staff.bars) {
+      for (const voice of bar.voices) {
+        for (const beat of voice.beats) {
+          for (const note of beat.notes) {
+            if (!note.isDead) {
+              notes.push({
+                start: beat.absolutePlaybackStart / TICKS_PER_QUARTER,
+                length: beat.playbackDuration / TICKS_PER_QUARTER,
+                pitch: note.realValue,
+                struck: !note.isTieDestination,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+  return notes;
 }

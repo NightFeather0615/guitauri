@@ -24,6 +24,7 @@ import {
   pieceError,
   preparingBacking,
   rangeSteps,
+  recording,
   retried,
   score,
   scoreTempo,
@@ -42,6 +43,7 @@ import { choice, choose, hrefTo, practise } from "../store";
 import { ChordDiagram } from "./ChordDiagram";
 import { InputChip } from "./InputChip";
 import { ProgressionCard } from "./Progression";
+import { RecordingCard } from "./RecordingCard";
 import { SampleExport } from "./SampleExport";
 
 /** What a step asks for, in words: its notes, and where a single one lies. */
@@ -166,7 +168,11 @@ function Toolbar() {
   const set = choice.value;
   const running = phase.value === "countIn" || phase.value === "playing";
   const count = bars.value.length;
-  const bpm = Math.round((scoreTempo() * set.speed) / 100);
+  // With the recording playing along, a pass runs at its tempo and no other.
+  const placed = recording.value?.placement ?? null;
+  const recorded =
+    set.mode === "tempo" && set.recording && placed !== null && (recording.value?.stems.some((stem) => stem.on) ?? false);
+  const bpm = Math.round(placed !== null && recorded ? placed.bpm : (scoreTempo() * set.speed) / 100);
   const steps = rangeSteps.value.length;
   const done = outcomes.value.filter((outcome) => outcome !== null).length;
   const speedTo = (speed: number) => choose({ speed: Math.max(20, Math.min(200, Math.round(speed))) });
@@ -187,10 +193,11 @@ function Toolbar() {
       click: set.click,
       backing: set.backing,
       guide: set.guide,
+      recording: recorded,
     });
   const preparing = preparingBacking.value;
   const others = (score.value?.tracks.length ?? 0) > 1;
-  const along = set.mode === "tempo" && ((set.backing && others) || set.guide);
+  const along = set.mode === "tempo" && (recorded || (set.backing && others) || set.guide);
 
   let progress = "";
   if (preparing) {
@@ -238,7 +245,7 @@ function Toolbar() {
       {set.mode === "tempo" && (
         <div class="row">
           <span class="small muted">{t("practice.speed")}</span>
-          <button type="button" class="button square" aria-label={t("practice.slower")} disabled={running} onClick={() => speedTo(set.speed - 5)}>
+          <button type="button" class="button square" aria-label={t("practice.slower")} disabled={running || recorded} onClick={() => speedTo(set.speed - 5)}>
             −
           </button>
           <div class="speed">
@@ -250,8 +257,8 @@ function Toolbar() {
                 min="20"
                 max="200"
                 step="5"
-                value={running ? passSpeed.value : set.speed}
-                disabled={running}
+                value={running ? passSpeed.value : recorded ? 100 : set.speed}
+                disabled={running || recorded}
                 onChange={(event) => speedTo(Number(event.currentTarget.value) || 100)}
               />
               <span class="num" style={{ fontSize: "16px", fontWeight: 700 }}>
@@ -260,7 +267,7 @@ function Toolbar() {
             </label>
             <div class="num small muted">{running ? passBpm.value : bpm} BPM</div>
           </div>
-          <button type="button" class="button square" aria-label={t("practice.faster")} disabled={running} onClick={() => speedTo(set.speed + 5)}>
+          <button type="button" class="button square" aria-label={t("practice.faster")} disabled={running || recorded} onClick={() => speedTo(set.speed + 5)}>
             +
           </button>
         </div>
@@ -286,8 +293,8 @@ function Toolbar() {
             type="button"
             id="auto-speed"
             class="button"
-            aria-pressed={set.loop && set.autoSpeed}
-            disabled={running || !set.loop}
+            aria-pressed={set.loop && set.autoSpeed && !recorded}
+            disabled={running || !set.loop || recorded}
             onClick={() => choose({ autoSpeed: !set.autoSpeed })}
           >
             {t("practice.autoSpeed")}
@@ -305,8 +312,8 @@ function Toolbar() {
             id="backing"
             class="button"
             title={t("practice.backingTitle")}
-            aria-pressed={set.backing && others}
-            disabled={running || preparing || !others}
+            aria-pressed={set.backing && others && !recorded}
+            disabled={running || preparing || !others || recorded}
             onClick={() => choose({ backing: !set.backing })}
           >
             {t("practice.backing")}
@@ -316,8 +323,8 @@ function Toolbar() {
             id="guide"
             class="button"
             title={t("practice.guideTitle")}
-            aria-pressed={set.guide}
-            disabled={running || preparing}
+            aria-pressed={set.guide && !recorded}
+            disabled={running || preparing || recorded}
             onClick={() => choose({ guide: !set.guide })}
           >
             {t("practice.guide")}
@@ -666,6 +673,7 @@ export function Practice() {
       {check !== undefined && <CheckCard check={check} />}
       {progression !== undefined && <ProgressionCard progression={progression} />}
       <Toolbar />
+      {opened !== null && choice.value.mode === "tempo" && <RecordingCard />}
       <Sheet />
       {over ? <Results /> : <Feedback />}
     </div>

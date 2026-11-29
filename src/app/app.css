@@ -804,6 +804,12 @@ body {
   background: var(--focus-wash);
 }
 
+/* What is dragged over the recording of a piece is taken there. */
+.recording.over {
+  outline: 2px dashed var(--focus);
+  outline-offset: -2px;
+}
+
 .table-scroll {
   overflow-x: auto;
   padding: 0;

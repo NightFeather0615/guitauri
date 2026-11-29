@@ -151,7 +151,8 @@ The app has four screens, reached from the rail on the left.
         the current one is judged right.
     *   Tempo mode: after a bar of count-in, play in time. *Backing* lets
         the other tracks of the score play along, *Guide* the track that
-        is practised.
+        is practised. Under *Recording*, audio of your own can be added to
+        the piece, to play along to that.
 
     Under each note the score shows how it went. When the session ends, the
     screen sums it up: every pass, how early or late the notes came, and which
@@ -173,7 +174,8 @@ In the JSON, `acceptedAtSeconds` and `onsetsSeconds` count from the beginning
 of the recording, so they can be laid directly over the audio. For tempo mode
 it also holds, for every pass, the speed, the time at which each note was
 expected to be detected (`expectedSeconds`) and the outcome, and which tracks
-played along (`playedAlong`, counted from one). For chord changes
+played along (`playedAlong`, counted from one) or which stems of a recording
+(`recording`, with its tempo and where its first bar begins). For chord changes
 it holds every strum that was told to be one of the two chords, with the time
 it began and whether it counted. A recording is kept for ten minutes at most.
 
@@ -612,6 +614,25 @@ at all.
     what plays along, and it is taken for playing: its notes are notes like
     any other. A guitar plugged straight into an interface has no such
     trouble.
+*   **Recording** is audio of the piece that you add yourself, in place of
+    the synthesizer: one file, several, or a ZIP archive of them, as the
+    stems of a song come. Whatever the browser can decode is taken. Guitauri
+    comes with no recordings and passes none on: the audio is kept in the
+    browser's storage on the device, and a routine file carries none.
+
+    When audio is added, the score is looked for in it: at which tempo the
+    recording runs, and where in it the first bar begins. Both are shown,
+    and the place of the first bar can be set by hand. *Check by ear* plays
+    four bars from the first bar chosen with a click on every beat: if the
+    clicks fall on the beat of the music, the recording is in its place.
+
+    Each stem can be switched off. Without the guitar, what is left is the
+    band to play with; the guitar alone is a guide.
+
+    With a recording, a pass runs at the tempo of the recording, also where
+    the score gives another, and cannot be slowed down. The recording has to
+    keep that tempo, as one played to a click does. Where it does not, or
+    where the score was not clearly found in it, the screen says so.
 *   **Latency** (*Latency calibration* on the setup screen) is the time from a
     click being scheduled to a note played exactly on it being detected. It
     covers the speakers or headphones, the microphone and the detection itself.
@@ -696,6 +717,8 @@ at least 6 dB below the level gate, or room noise is taken for sound.
         listens from shortly before its time until the note is decided.
     *   `changes.ts`: tells two chords apart and counts the changes between
         them.
+    *   `align.ts`: finds a score in a recording of it: the tempo, and where
+        the first bar begins.
     *   `strum.ts`: hears strums, and lays them against the strokes of a
         pattern.
 *   `src/chords.ts`: the chords that changes can be counted between, each
@@ -709,6 +732,7 @@ at least 6 dB below the level gate, or room noise is taken for sound.
 *   `src/backing.ts`: tracks of a score rendered to audio by alphaTab's
     synthesizer, straightened to one tempo and without repeats, as a pass
     is.
+*   `src/zip.ts`: reads the files of a ZIP archive one at a time.
 *   `src/audio.ts`, `public/capture-worklet.js`: audio capture. Every block
     carries its time on the clock of the audio context. The metronome plays on
     the same clock, which is what lets the two be compared.
@@ -730,7 +754,11 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     *   `pack.ts`: routines and courses as files.
     *   `today.ts`: the plan for the day, made from the history or taken from
         a routine.
-    *   `library.ts`: the pieces, and imported scores in IndexedDB.
+    *   `library.ts`: the pieces, and imported scores and the audio of
+        recordings in IndexedDB.
+    *   `recording.ts`: what is kept of a recording besides its audio, what
+        its stems are called, and which part of it a stretch of the score
+        plays.
     *   `store.ts`: which screen is open and how each is set up.
     *   `i18n.ts`, `locales/`: the words of the interface. `locales/en.ts` is
         the catalogue that the others are checked against when the code is
@@ -753,6 +781,13 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     *   `progression.test.ts`: chords written bar by bar, and played in turn.
     *   `backing.test.ts`: a backing rendered from a score, listened to by
         the detection core: that every note falls where a pass expects it.
+    *   `align.test.ts`: a score found in recordings of it, here played by
+        the synthesizer: shifted, at another tempo, and changing tempo on
+        the way.
+    *   `align-file.test.ts`: lays recordings of your own against a score
+        the way the app does, and prints what it finds.
+    *   `zip.test.ts`, `recording.test.ts`: archives read back, and what is
+        kept of a recording.
     *   `strum.test.ts`: strumming patterns, heard and judged, on
         synthesized strums and on recorded ones.
     *   `app.test.ts`: settings, history, routines, the plan for the day,
@@ -803,6 +838,25 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     the speed of the pass and for the next one of a loop that speeds up. A
     change of bars or speed renders it anew. It sounds as the synthesizer
     of alphaTab does, not as a recording of the song.
+*   A recording cannot be slowed down: that takes stretching it in time
+    without changing its pitch, which the app does not do yet.
+*   A recording has to keep one tempo. One that was not played to a click
+    is shown as unsteady, and playing to it is judged early or late where
+    it strays. Like a pass, the score is taken to play every bar once: a
+    recording that plays the repeats of a score is not found in it rightly.
+*   Finding a score in a recording has been tried on one song, a studio
+    recording at a steady 130 with six stems, besides the synthesizer of the
+    tests. There the score is placed within a few milliseconds of the same
+    spot from the guitar stem alone, from all six mixed, and from the five
+    without the guitar. From the drums alone or the voice alone it is
+    placed wrongly, and marked as unsure and unsteady. How sure a place is
+    was set by that one song. Nobody has yet played along to a recording
+    with the app listening, and where the first bar lies was checked by
+    measuring, not by ear: *Check by ear* is there for that.
+*   A recording is held in memory as audio while it plays along, about 23 MB
+    a minute, and its files are kept in the browser's storage as they came,
+    which for the stems of a song as WAV is some hundreds of megabytes.
+    Archives beyond 4 GB are not read.
 *   Lenient chords, at the strictness *Game*, were set on the 98 strums of
     the chord recordings of one acoustic guitar. Of those, each of the 70
     clean ones still passes as its own chord and no other, and the eight
