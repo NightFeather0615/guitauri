@@ -109,6 +109,9 @@ export interface Choice {
   loop: boolean;
   autoSpeed: boolean;
   click: boolean;
+  /** Tempo mode: whether the other tracks play along, and the part itself. */
+  backing: boolean;
+  guide: boolean;
 }
 
 export const choice = signal<Choice>({
@@ -119,6 +122,8 @@ export const choice = signal<Choice>({
   loop: false,
   autoSpeed: true,
   click: true,
+  backing: false,
+  guide: false,
 });
 
 export function choose(patch: Partial<Choice>): void {

@@ -149,7 +149,9 @@ The app has four screens, reached from the rail on the left.
     then press *Start*.
     *   Wait mode: play what the score marks. It moves on to the next note once
         the current one is judged right.
-    *   Tempo mode: after a bar of count-in, play in time.
+    *   Tempo mode: after a bar of count-in, play in time. *Backing* lets
+        the other tracks of the score play along, *Guide* the track that
+        is practised.
 
     Under each note the score shows how it went. When the session ends, the
     screen sums it up: every pass, how early or late the notes came, and which
@@ -170,7 +172,8 @@ starting time, such as `open-strings_20261127-090544.wav` and `.json`.
 In the JSON, `acceptedAtSeconds` and `onsetsSeconds` count from the beginning
 of the recording, so they can be laid directly over the audio. For tempo mode
 it also holds, for every pass, the speed, the time at which each note was
-expected to be detected (`expectedSeconds`) and the outcome. For chord changes
+expected to be detected (`expectedSeconds`) and the outcome, and which tracks
+played along (`playedAlong`, counted from one). For chord changes
 it holds every strum that was told to be one of the two chords, with the time
 it began and whether it counted. A recording is kept for ten minutes at most.
 
@@ -597,6 +600,18 @@ at all.
 *   With the **metronome** off, only the count-in clicks. The clicks are
     deliberately pitched above 5 kHz, where the attack detector does not
     listen, so through speakers they are not taken for playing.
+*   **Backing** plays the other tracks of the score along, and **Guide** the
+    track that is practised, both by alphaTab's synthesizer. They begin with
+    the first bar, after the count-in, and follow the speed of the pass.
+    Before a session they are rendered to audio, which takes a moment for a
+    long score, and then played on the clock the clicks run on: a note of
+    the backing falls where the click of its beat does. Like the pass, they
+    hold one tempo and play every bar once.
+
+    With a microphone, wear headphones. From speakers the microphone hears
+    what plays along, and it is taken for playing: its notes are notes like
+    any other. A guitar plugged straight into an interface has no such
+    trouble.
 *   **Latency** (*Latency calibration* on the setup screen) is the time from a
     click being scheduled to a note played exactly on it being detected. It
     covers the speakers or headphones, the microphone and the detection itself.
@@ -691,6 +706,9 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     note and click, and holds the rule by which a loop speeds up.
 *   `src/metronome.ts`: the clicks, and the latency worked out from the times
     of clicks and attacks.
+*   `src/backing.ts`: tracks of a score rendered to audio by alphaTab's
+    synthesizer, straightened to one tempo and without repeats, as a pass
+    is.
 *   `src/audio.ts`, `public/capture-worklet.js`: audio capture. Every block
     carries its time on the clock of the audio context. The metronome plays on
     the same clock, which is what lets the two be compared.
@@ -733,6 +751,8 @@ at least 6 dB below the level gate, or room noise is taken for sound.
         loosely and strictly.
     *   `chord-check.test.ts`: the check of every chord, string by string.
     *   `progression.test.ts`: chords written bar by bar, and played in turn.
+    *   `backing.test.ts`: a backing rendered from a score, listened to by
+        the detection core: that every note falls where a pass expects it.
     *   `strum.test.ts`: strumming patterns, heard and judged, on
         synthesized strums and on recorded ones.
     *   `app.test.ts`: settings, history, routines, the plan for the day,
@@ -772,6 +792,17 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     judgement have only been tested on synthesized signals and a simulated
     microphone.
 *   Tempo mode resolves time to one analysis hop, about 11 ms.
+*   What plays along has been checked in two halves, not as a whole: the
+    rendered audio by listening to it with the detection core, where every
+    note lies within 25 ms of its place in the pass, and its start in a
+    browser, where it is scheduled at the very time of the first click.
+    Nobody has yet played along to it with the app listening.
+*   What plays along is not kept out of the microphone. Through speakers it
+    is judged as playing, so it needs headphones or a guitar plugged in.
+*   What plays along is held in memory as audio, about 23 MB a minute, for
+    the speed of the pass and for the next one of a loop that speeds up. A
+    change of bars or speed renders it anew. It sounds as the synthesizer
+    of alphaTab does, not as a recording of the song.
 *   Lenient chords, at the strictness *Game*, were set on the 98 strums of
     the chord recordings of one acoustic guitar. Of those, each of the 70
     clean ones still passes as its own chord and no other, and the eight

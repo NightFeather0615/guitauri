@@ -4,6 +4,7 @@ import { useEffect, useRef } from "preact/hooks";
 import type { Step } from "../../score";
 import {
   attempts,
+  backingError,
   bars,
   canExport,
   chooseTrack,
@@ -21,10 +22,13 @@ import {
   phase,
   piece,
   pieceError,
+  preparingBacking,
   rangeSteps,
   retried,
   score,
   scoreTempo,
+  setBackingVolume,
+  settings,
   startPractice,
   stopPractice,
   trackIndex,
@@ -181,10 +185,17 @@ function Toolbar() {
       loop: set.loop,
       autoSpeed: set.autoSpeed,
       click: set.click,
+      backing: set.backing,
+      guide: set.guide,
     });
+  const preparing = preparingBacking.value;
+  const others = (score.value?.tracks.length ?? 0) > 1;
+  const along = set.mode === "tempo" && ((set.backing && others) || set.guide);
 
   let progress = "";
-  if (phase.value === "countIn") {
+  if (preparing) {
+    progress = t("practice.preparingBacking");
+  } else if (phase.value === "countIn") {
     progress = t("practice.countIn", { beats: countIn.value ?? "" });
   } else if (phase.value === "playing") {
     progress =
@@ -207,7 +218,7 @@ function Toolbar() {
           {t("common.stop")}
         </button>
       ) : (
-        <button type="button" id="start" class="button primary large" onClick={start} disabled={steps === 0 && count === 0}>
+        <button type="button" id="start" class="button primary large" onClick={start} disabled={preparing || (steps === 0 && count === 0)}>
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
             <path d="M2 1l11 6-11 6z" fill="currentColor" />
           </svg>
@@ -287,9 +298,55 @@ function Toolbar() {
         </div>
       )}
 
+      {set.mode === "tempo" && (
+        <div class="row" style={{ gap: "8px" }}>
+          <button
+            type="button"
+            id="backing"
+            class="button"
+            title={t("practice.backingTitle")}
+            aria-pressed={set.backing && others}
+            disabled={running || preparing || !others}
+            onClick={() => choose({ backing: !set.backing })}
+          >
+            {t("practice.backing")}
+          </button>
+          <button
+            type="button"
+            id="guide"
+            class="button"
+            title={t("practice.guideTitle")}
+            aria-pressed={set.guide}
+            disabled={running || preparing}
+            onClick={() => choose({ guide: !set.guide })}
+          >
+            {t("practice.guide")}
+          </button>
+          {along && (
+            <label class="row small muted" style={{ gap: "8px" }}>
+              {t("practice.backingVolume")}
+              <input
+                id="backing-volume"
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                value={settings.value.backingVolume}
+                onInput={(event) => setBackingVolume(Number(event.currentTarget.value))}
+              />
+            </label>
+          )}
+        </div>
+      )}
+
       <div id="progress" class="muted" role="status" style={{ marginLeft: "auto" }}>
         {progress}
       </div>
+      {along && (
+        <p id="backing-note" class="small muted" style={{ flexBasis: "100%" }}>
+          {t("practice.backingNote")}
+        </p>
+      )}
     </section>
   );
 }
@@ -605,6 +662,7 @@ export function Practice() {
       </header>
       {inputError.value !== null && <div class="message" role="alert">{say(inputError.value)}</div>}
       {pieceError.value !== null && <div class="message" role="alert">{say(pieceError.value)}</div>}
+      {backingError.value !== null && <div class="message" role="alert">{say(backingError.value)}</div>}
       {check !== undefined && <CheckCard check={check} />}
       {progression !== undefined && <ProgressionCard progression={progression} />}
       <Toolbar />

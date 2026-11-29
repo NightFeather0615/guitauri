@@ -15,6 +15,8 @@ export interface Settings {
   overrides: Partial<VerifierOptions>;
   /** Minutes of practice aimed at per day. */
   dailyGoalMinutes: number;
+  /** How loud what plays along is, 0 to 1. */
+  backingVolume: number;
   /** The language of the interface. */
   language: Language;
 }
@@ -25,6 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
   strictness: "standard",
   overrides: {},
   dailyGoalMinutes: 20,
+  backingVolume: 0.7,
   language: "auto",
 };
 

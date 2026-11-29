@@ -7,6 +7,7 @@
 import type * as alphaTab from "@coderline/alphatab";
 import { batch, type Signal, signal } from "@preact/signals";
 import { type Capture, type ChannelChoice, encodeWav, listInputs, startCapture } from "../audio";
+import { BackingRender, type BackingRequest } from "../backing";
 import { chordPitches, chordVoicings, findChord } from "../chords";
 import { Analyzer, type Frame } from "../dsp/analyzer";
 import { ChangeCounter } from "../dsp/changes";
@@ -275,6 +276,10 @@ export interface PracticeConfig {
   autoSpeed: boolean;
   /** Whether the metronome clicks beyond the count-in. */
   click: boolean;
+  /** Tempo mode: whether the other tracks of the score play along. */
+  backing: boolean;
+  /** Tempo mode: whether the track that is practised plays along. */
+  guide: boolean;
 }
 
 /** How one step went. */
@@ -310,6 +315,9 @@ export const attempts = signal(0);
 export const retried = signal(0);
 /** Whether a recording of the session exists that can be exported. */
 export const canExport = signal(false);
+/** Whether what is to play along is being made ready before a session. */
+export const preparingBacking = signal(false);
+export const backingError = signal<Message | null>(null);
 
 /** A hit within this many seconds of the beat counts as on time. */
 const ON_TIME = 0.05;
@@ -341,6 +349,9 @@ interface Pass {
   session: TempoSession;
   /** What the clicks play into; cut off to silence them. */
   output: GainNode;
+  /** What plays along, and what sets how loud it is. */
+  backing: AudioBufferSourceNode | null;
+  backingLevel: GainNode | null;
   latency: number;
   tolerance: number;
 }
@@ -354,6 +365,128 @@ let pass: Pass | null = null;
 let finishedPasses: Pass[] = [];
 let nextPassTimer = 0;
 let sessionStartedAt = 0;
+/** Counts the sessions asked for; one that waits gives up when it moves on. */
+let asked = 0;
+
+// What plays along is rendered ahead of a pass, since alphaTab's player has a
+// clock of its own: only audio on the clock of the clicks stays on the beat.
+
+/** Seconds of audio rendered at a time, between which the page gets its turn. */
+const RENDER_STEP = 0.5;
+
+/** How many backings are kept, and how many seconds of them at most. */
+const MAX_BACKINGS = 3;
+const MAX_BACKING_SECONDS = 600;
+
+interface Backing {
+  made: Promise<AudioBuffer | null>;
+  /** The audio once it is there. */
+  buffer: AudioBuffer | null;
+}
+
+/** The backings rendered lately, the one used last at the end. */
+const backings = new Map<string, Backing>();
+/** Renders take their turns, so as not to slow each other down. */
+let rendering: Promise<unknown> = Promise.resolve();
+let soundFont: Promise<Uint8Array> | null = null;
+
+function loadSoundFont(): Promise<Uint8Array> {
+  if (soundFont === null) {
+    const loading = fetch(`${import.meta.env.BASE_URL}soundfont/sonivox.sf2`).then(async (response) => {
+      if (!response.ok) {
+        throw new Error(`${response.status} ${response.statusText}`);
+      }
+      return new Uint8Array(await response.arrayBuffer());
+    });
+    soundFont = loading;
+    loading.catch(() => {
+      soundFont = null;
+    });
+  }
+  return soundFont;
+}
+
+/** The tracks that play along in a session set up as `set`. */
+function heardTracks(set: PracticeConfig): number[] {
+  if (set.mode !== "tempo") {
+    return [];
+  }
+  const tracks = score.value?.tracks ?? [];
+  return tracks.map((_, i) => i).filter((i) => (i === trackIndex.value ? set.guide : set.backing));
+}
+
+async function renderBacking(request: Omit<BackingRequest, "soundFont">): Promise<AudioBuffer | null> {
+  const render = new BackingRender({ ...request, soundFont: await loadSoundFont() });
+  if (render.frames === 0) {
+    return null;
+  }
+  const buffer = new AudioBuffer({ numberOfChannels: 2, length: render.frames, sampleRate: request.sampleRate });
+  const left = buffer.getChannelData(0);
+  const right = buffer.getChannelData(1);
+  while (!render.step(left, right, RENDER_STEP)) {
+    await new Promise((turn) => setTimeout(turn, 0));
+  }
+  return buffer;
+}
+
+/** What names the backing of a pass at `speed`, or null if nothing plays along. */
+function backingKey(set: PracticeConfig, speed: number): string | null {
+  const tracks = heardTracks(set);
+  if (piece.value === null || capture === null || tracks.length === 0) {
+    return null;
+  }
+  return [piece.value.id, tracks.join("+"), set.from, set.to, (scoreTempo() * speed) / 100, capture.sampleRate].join("|");
+}
+
+/** The backing of a pass at `speed`, rendered now unless it is there. */
+function backingFor(set: PracticeConfig, speed: number): Promise<AudioBuffer | null> {
+  const key = backingKey(set, speed);
+  const shown = score.value;
+  if (key === null || shown === null || capture === null) {
+    return Promise.resolve(null);
+  }
+  const known = backings.get(key);
+  if (known !== undefined) {
+    backings.delete(key);
+    backings.set(key, known);
+    return known.made;
+  }
+  const request = {
+    score: shown,
+    tracks: heardTracks(set),
+    from: set.from,
+    to: set.to,
+    bpm: (scoreTempo() * speed) / 100,
+    sampleRate: capture.sampleRate,
+  };
+  const entry: Backing = { made: rendering.then(() => renderBacking(request)), buffer: null };
+  rendering = entry.made.catch(() => null);
+  backings.set(key, entry);
+  entry.made.then(
+    (buffer) => {
+      entry.buffer = buffer;
+    },
+    () => {
+      if (backings.get(key) === entry) {
+        backings.delete(key);
+      }
+    },
+  );
+  // The oldest go first, but never the one just asked for.
+  const seconds = () => [...backings.values()].reduce((sum, one) => sum + (one.buffer?.duration ?? 0), 0);
+  while (backings.size > 1 && (backings.size > MAX_BACKINGS || seconds() > MAX_BACKING_SECONDS)) {
+    backings.delete(backings.keys().next().value as string);
+  }
+  return entry.made;
+}
+
+/** Sets how loud what plays along is, 0 to 1, also for the pass that is going. */
+export function setBackingVolume(volume: number): void {
+  updateSettings({ backingVolume: volume });
+  if (pass?.backingLevel != null) {
+    pass.backingLevel.gain.value = volume;
+  }
+}
 
 function describeTimed(result: TimedResult): Outcome {
   const base = { error: result.error, via: result.via, heard: result.heard };
@@ -383,6 +516,24 @@ export async function startPractice(wanted: PracticeConfig): Promise<boolean> {
   }
   if (wanted.mode === "tempo" && !(await clockReady())) {
     return false;
+  }
+  const mine = ++asked;
+  backingError.value = null;
+  if (heardTracks(wanted).length > 0) {
+    preparingBacking.value = true;
+    try {
+      await backingFor(wanted, wanted.speed);
+    } catch (error) {
+      // Without it, the session is still worth having.
+      backingError.value = { key: "practice.backingFailed", params: { reason: reasonOf(error) } };
+    }
+    if (mine !== asked) {
+      return false;
+    }
+    preparingBacking.value = false;
+    if (capture === null) {
+      return false;
+    }
   }
   config = wanted;
   judging = currentJudging();
@@ -446,6 +597,22 @@ function beginPass(speed: number, start: number): void {
       playClick(output, downbeat + click.offset, click.accent ? "accent" : "beat");
     }
   }
+  const audio = backings.get(backingKey(config, speed) ?? "")?.buffer ?? null;
+  let backing: AudioBufferSourceNode | null = null;
+  let backingLevel: GainNode | null = null;
+  if (audio !== null) {
+    backing = context.createBufferSource();
+    backing.buffer = audio;
+    backingLevel = context.createGain();
+    backingLevel.gain.value = settings.value.backingVolume;
+    backing.connect(backingLevel).connect(output);
+    backing.start(downbeat);
+  }
+  if (config.loop && config.autoSpeed) {
+    // The pass after this one may be faster: have that ready as well.
+    const faster = nextSpeed(speed, { steps: 1, hits: 1, meanError: null, bias: null }, DEFAULT_SPEED_RULE);
+    backingFor(config, faster).catch(() => {});
+  }
   pass = {
     speed,
     plan,
@@ -461,6 +628,8 @@ function beginPass(speed: number, start: number): void {
       { tolerance: judging.tolerance },
     ),
     output,
+    backing,
+    backingLevel,
     latency,
     tolerance: judging.tolerance,
   };
@@ -515,27 +684,43 @@ function finishPass(done: Pass): void {
   const speed = config.autoSpeed
     ? nextSpeed(done.speed, summarize(done.session.results), DEFAULT_SPEED_RULE)
     : done.speed;
-  // The next count-in begins on a beat of this pass's grid, so that the
-  // pulse carries over, and far enough ahead to be scheduled.
-  const context = capture.context;
-  const countInBeats = done.plan.clicks.filter((click) => click.offset < 0).length;
-  const beat = done.plan.countIn / Math.max(1, countInBeats);
-  const end = done.downbeat + done.plan.duration;
-  const start = end + Math.max(0, Math.ceil((context.currentTime + 0.15 - end) / beat)) * beat;
-  nextPassTimer = window.setTimeout(
-    () => {
-      if (running && pass === done) {
-        beginPass(speed, start);
-      }
-    },
-    Math.max(0, (start - context.currentTime - 0.1) * 1000),
-  );
+  const proceed = () => {
+    if (!running || pass !== done || capture === null) {
+      return;
+    }
+    // The next count-in begins on a beat of this pass's grid, so that the
+    // pulse carries over, and far enough ahead to be scheduled.
+    const context = capture.context;
+    const countInBeats = done.plan.clicks.filter((click) => click.offset < 0).length;
+    const beat = done.plan.countIn / Math.max(1, countInBeats);
+    const end = done.downbeat + done.plan.duration;
+    const start = end + Math.max(0, Math.ceil((context.currentTime + 0.15 - end) / beat)) * beat;
+    nextPassTimer = window.setTimeout(
+      () => {
+        if (running && pass === done) {
+          beginPass(speed, start);
+        }
+      },
+      Math.max(0, (start - context.currentTime - 0.1) * 1000),
+    );
+  };
+  if (heardTracks(config).length > 0) {
+    // What plays along at the speed of the next pass may still be rendering.
+    backingFor(config, speed).then(proceed, proceed);
+  } else {
+    proceed();
+  }
 }
 
-/** Ends tempo mode's clicks and judging. */
+/** Ends tempo mode's clicks, what plays along, and judging. */
 function stopRun(): void {
   window.clearTimeout(nextPassTimer);
   pass?.output.disconnect();
+  try {
+    pass?.backing?.stop();
+  } catch {
+    // It had not begun, or was over.
+  }
 }
 
 /** Writes the session into the history, if there is anything to remember. */
@@ -592,6 +777,8 @@ export function stopPractice(): void {
 /** Stops and clears the session, as when another piece is opened. */
 export function endPractice(): void {
   stopPractice();
+  asked++;
+  preparingBacking.value = false;
   waitSession = null;
   pass = null;
   finishedPasses = [];
@@ -1562,6 +1749,9 @@ function buildReport(recorded: Take, note: string) {
       mode: "tempo",
       bars: config === null ? null : { from: config.from + 1, to: config.to + 1 },
       scoreTempo: scoreTempo(),
+      // The tracks that played along, by their place in the score.
+      playedAlong: config === null ? [] : heardTracks(config).map((index) => index + 1),
+      playedAlongVolume: settings.value.backingVolume,
       passes: all.map((one) => ({
         speedPercent: one.speed,
         bpm: round(one.plan.bpm, 2),
