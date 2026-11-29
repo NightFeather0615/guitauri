@@ -132,6 +132,16 @@ export const en = {
   "practice.loop": "Loop",
   "practice.autoSpeed": "Speed up",
   "practice.metronome": "Metronome",
+  "practice.along": "Play along",
+  "practice.alongNone": "off",
+  "practice.backingAndGuide": "Backing and guide",
+  "practice.fromScore": "From the score",
+  "practice.fromScoreNote": "The synthesizer plays the other tracks of the score, or the one you practise.",
+  "practice.fromScoreAlone": "The score has one track. The synthesizer can play it as a guide.",
+  "practice.barMap":
+    "The bars of the piece, {count} in all, with bars {from} to {to} chosen. Drag across them to choose others.",
+  "practice.allBars": "All bars",
+  "practice.closePanel": "Close",
   "practice.lane": "Scrolling",
   "practice.laneTitle": "Shows the notes scrolling by on the lines of their strings, above the score",
   "practice.laneLabel":

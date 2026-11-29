@@ -49,7 +49,7 @@ export function RecordingCard() {
 
   return (
     <section
-      class={`card stack recording ${over.value ? "over" : ""}`}
+      class={`stack recording ${over.value ? "over" : ""}`}
       aria-labelledby="recording-title"
       onDragOver={(event) => {
         if (event.dataTransfer?.types.includes("Files") === true && !held) {
@@ -71,7 +71,7 @@ export function RecordingCard() {
       }}
     >
       <div class="row">
-        <h2 id="recording-title">{t("recording.title")}</h2>
+        <h3 id="recording-title">{t("recording.title")}</h3>
         {current !== null && (
           <button
             type="button"

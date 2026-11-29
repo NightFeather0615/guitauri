@@ -247,7 +247,8 @@ export function Lane() {
         drawn = "";
       }
       const time = passSeconds() ?? AT_REST;
-      const decided = going === null ? [] : outcomes.peek();
+      // How a pass went is shown while it goes; at rest the notes are as they come.
+      const decided = passSeconds() === null ? [] : outcomes.peek();
       const state = `${time.toFixed(4)}|${currentStep.peek()}|${decided.map((one) => one?.kind[0] ?? "-").join("")}|${passBpm.peek()}`;
       if (state === drawn || width === 0) {
         return;
@@ -261,8 +262,8 @@ export function Lane() {
   }, []);
 
   return (
-    <section class="card lane" aria-label={t("practice.lane")}>
+    <div class="lane">
       <canvas ref={canvas} id="lane" role="img" aria-label={t("practice.laneLabel")} />
-    </section>
+    </div>
   );
 }

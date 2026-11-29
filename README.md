@@ -151,14 +151,20 @@ The app has four screens, reached from the rail on the left.
     then press *Start*.
     *   Wait mode: play what the score marks. It moves on to the next note once
         the current one is judged right.
-    *   Tempo mode: after a bar of count-in, play in time. *Backing* lets
-        the other tracks of the score play along, *Guide* the track that
-        is practised. Under *Recording*, audio of your own can be added to
-        the piece, to play along to that.
+    *   Tempo mode: after a bar of count-in, play in time. *Play along*
+        opens what can go with it: *Backing* lets the other tracks of the
+        score play, *Guide* the track that is practised, and under
+        *Recording* audio of your own can be added to the piece.
+
+    The screen fills the window. At the top are the controls, a strip with
+    every bar of the piece, and what is due now with how it is going. Below,
+    the score scrolls in a pane of its own and follows the playing. Dragging
+    across the strip of bars chooses which to play; the strip also shows
+    where the playing is and how each bar went.
 
     Under each note the score shows how it went. When the session ends, the
-    screen sums it up: every pass, how early or late the notes came, and which
-    bars went wrong.
+    results open beside the score: every pass, how early or late the notes
+    came, and which bars went wrong.
 1.  **Today** lists what to practise today and starts each item set up as it
     should be. The plan is a warm-up, the first built-in exercise not yet
     mastered at full speed, the one after it, and chord changes with the first
@@ -602,10 +608,9 @@ at all.
     a line, above the score: each on the line of its string, marked with
     its fret, and as long as it sounds. A note is due when it reaches the
     line, and takes the colour of how it went as it passes. A note that
-    begins without a pluck has a broken outline. It stays in view while
-    the score below moves on. Where a score names no strings, each note is
-    put on the string that takes the lowest fret for it in standard tuning,
-    and marked with its name.
+    begins without a pluck has a broken outline. Where a score names no
+    strings, each note is put on the string that takes the lowest fret for
+    it in standard tuning, and marked with its name.
 *   The screen counts the steps hit **in a row**, and each pass keeps the
     most it had.
 *   **Loop** starts the next pass after the last bar, with a bar of count-in in

@@ -5,7 +5,7 @@ import { t } from "../i18n";
 export function SampleExport({ onExport }: { onExport: (note: string) => void }) {
   const note = useSignal("");
   return (
-    <div class="card row">
+    <div class="row sample-export">
       <label class="field grow">
         {t("practice.misjudged")}
         <input

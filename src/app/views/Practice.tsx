@@ -1,5 +1,5 @@
 import * as alphaTab from "@coderline/alphatab";
-import { useSignal, useSignalEffect } from "@preact/signals";
+import { signal, useSignal, useSignalEffect } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { Step } from "../../score";
 import {
@@ -31,6 +31,7 @@ import {
   setBackingVolume,
   settings,
   startPractice,
+  steps,
   stopPractice,
   trackIndex,
   updateSettings,
@@ -113,7 +114,20 @@ function Sheet() {
     box.style.width = `${beat.w + 8}px`;
     box.style.top = `${bar.y}px`;
     box.style.height = `${bar.h}px`;
-    box.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    // The score moves only when what is due leaves the middle of its pane,
+    // and then far enough that the lines to come are in view.
+    const pane = box.closest(".sheet");
+    if (pane !== null) {
+      const within = pane.getBoundingClientRect();
+      const due = box.getBoundingClientRect();
+      if (due.top < within.top + within.height * 0.1 || due.bottom > within.bottom - within.height * 0.3) {
+        pane.scrollTo({
+          top: pane.scrollTop + due.top - within.top - within.height * 0.2,
+          left: due.left < within.left || due.right > within.right ? pane.scrollLeft + due.left - within.left - 24 : pane.scrollLeft,
+          behavior: "smooth",
+        });
+      }
+    }
   });
 
   useSignalEffect(() => {
@@ -157,7 +171,7 @@ function Sheet() {
   });
 
   return (
-    <section class="card sheet" aria-label={t("practice.sheet")}>
+    <section class="sheet" aria-label={t("practice.sheet")}>
       <div class="sheet-wrap">
         <div ref={host} />
         <div ref={marks} id="marks" />
@@ -167,14 +181,31 @@ function Sheet() {
   );
 }
 
-function Toolbar() {
+/** What plays along, as the screen is set up: the recording, tracks of the score, or nothing. */
+function playsAlong() {
+  const set = choice.value;
+  const placed = recording.value?.placement ?? null;
+  const recorded =
+    set.mode === "tempo" && set.recording && placed !== null && (recording.value?.stems.some((stem) => stem.on) ?? false);
+  const others = (score.value?.tracks.length ?? 0) > 1;
+  const backing = set.mode === "tempo" && !recorded && set.backing && others;
+  const guide = set.mode === "tempo" && !recorded && set.guide;
+  const tracks: "none" | "backing" | "guide" | "backingAndGuide" =
+    backing && guide ? "backingAndGuide" : backing ? "backing" : guide ? "guide" : "none";
+  return { placed, recorded, others, tracks, any: recorded || backing || guide };
+}
+
+/** What is open beside the score: what plays along, the results, or nothing. */
+const panel = signal<"none" | "along" | "results">("none");
+
+/** The controls of a session: start and stop, the mode, the speed, the bars and what goes with them. */
+function Transport() {
   const set = choice.value;
   const running = phase.value === "countIn" || phase.value === "playing";
   const count = bars.value.length;
   // With the recording playing along, a pass runs at its tempo and no other.
-  const placed = recording.value?.placement ?? null;
-  const recorded =
-    set.mode === "tempo" && set.recording && placed !== null && (recording.value?.stems.some((stem) => stem.on) ?? false);
+  const playing = playsAlong();
+  const { placed, recorded } = playing;
   const bpm = Math.round(placed !== null && recorded ? placed.bpm : (scoreTempo() * set.speed) / 100);
   const steps = rangeSteps.value.length;
   const done = outcomes.value.filter((outcome) => outcome !== null).length;
@@ -199,8 +230,6 @@ function Toolbar() {
       recording: recorded,
     });
   const preparing = preparingBacking.value;
-  const others = (score.value?.tracks.length ?? 0) > 1;
-  const along = set.mode === "tempo" && (recorded || (set.backing && others) || set.guide);
 
   let progress = "";
   if (preparing) {
@@ -219,7 +248,7 @@ function Toolbar() {
   }
 
   return (
-    <section class="card row toolbar" aria-label={t("practice.settings")}>
+    <section class="row transport" aria-label={t("practice.settings")}>
       {running ? (
         <button type="button" id="start" class="button primary large" onClick={stopPractice}>
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
@@ -319,6 +348,218 @@ function Toolbar() {
       )}
 
       {set.mode === "tempo" && (
+        <button
+          type="button"
+          id="along-toggle"
+          class="button"
+          aria-pressed={panel.value === "along"}
+          onClick={() => {
+            panel.value = panel.value === "along" ? "none" : "along";
+          }}
+        >
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
+            <path d="M5 2.2v7.3a2 2 0 1 1-1.2-1.8V1l8-1v7.6a2 2 0 1 1-1.2-1.8V1.5z" fill="currentColor" />
+          </svg>
+          {t("practice.along")}: {t(playing.recorded ? "recording.title" : playing.tracks === "none" ? "practice.alongNone" : `practice.${playing.tracks}`)}
+        </button>
+      )}
+
+      <div id="progress" class="muted" role="status" style={{ marginLeft: "auto" }}>
+        {progress}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Every bar of the piece in a row: which are chosen, how each went in this
+ * session, and where the playing is. Dragging across it chooses the bars.
+ */
+function BarMap() {
+  const set = choice.value;
+  const count = bars.value.length;
+  const running = phase.value === "countIn" || phase.value === "playing";
+  const anchor = useSignal<number | null>(null);
+  const reach = useSignal<number | null>(null);
+  if (count === 0) {
+    return null;
+  }
+  const from = anchor.value === null || reach.value === null ? set.from : Math.min(anchor.value, reach.value);
+  const to = anchor.value === null || reach.value === null ? set.to : Math.max(anchor.value, reach.value);
+  // How each bar went: in the passes that are over, and in the one that is going.
+  const went = new Map<number, [hits: number, steps: number]>();
+  const add = (bar: number, hits: number, steps: number) => {
+    const sum = went.get(bar) ?? [0, 0];
+    went.set(bar, [sum[0] + hits, sum[1] + steps]);
+  };
+  for (const pass of passes.value) {
+    for (const [bar, hits, steps] of pass.bars) {
+      add(bar - 1, hits, steps);
+    }
+  }
+  if (running || passes.value.length === 0) {
+    outcomes.value.forEach((outcome, i) => {
+      const step = rangeSteps.value[i];
+      if (outcome !== null && step !== undefined) {
+        add(step.bar, outcome.kind === "miss" ? 0 : 1, 1);
+      }
+    });
+  }
+  const at = running ? (rangeSteps.value[currentStep.value]?.bar ?? -1) : -1;
+  const barAt = (event: PointerEvent) => {
+    const box = event.currentTarget as HTMLElement;
+    const rect = box.getBoundingClientRect();
+    return Math.max(0, Math.min(count - 1, Math.floor(((event.clientX - rect.left) / rect.width) * count)));
+  };
+  return (
+    <div class="row barmap-row">
+      <div
+        id="barmap"
+        class={`barmap ${count > 240 ? "dense" : ""} ${running ? "held" : ""}`}
+        role="img"
+        aria-label={t("practice.barMap", { from: from + 1, to: to + 1, count })}
+        onPointerDown={(event) => {
+          if (!running) {
+            (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+            anchor.value = barAt(event);
+            reach.value = anchor.value;
+          }
+        }}
+        onPointerMove={(event) => {
+          if (anchor.value !== null) {
+            reach.value = barAt(event);
+          }
+        }}
+        onPointerUp={() => {
+          if (anchor.value !== null && reach.value !== null) {
+            choose({ from: Math.min(anchor.value, reach.value), to: Math.max(anchor.value, reach.value) });
+          }
+          anchor.value = null;
+          reach.value = null;
+        }}
+        onPointerCancel={() => {
+          anchor.value = null;
+          reach.value = null;
+        }}
+      >
+        {bars.value.map((_, bar) => {
+          const sum = went.get(bar);
+          const share = sum === undefined || sum[1] === 0 ? null : sum[0] / sum[1];
+          const how = share === null ? "" : share >= 0.9 ? "good" : share >= 0.8 ? "fair" : "weak";
+          return (
+            <i
+              key={bar}
+              class={`${bar >= from && bar <= to ? "in" : ""} ${how} ${bar === at ? "at" : ""}`}
+              title={t("practice.bar", { bar: bar + 1 })}
+            />
+          );
+        })}
+      </div>
+      {(set.from !== 0 || set.to !== count - 1) && (
+        <button type="button" id="bars-all" class="button small-button" disabled={running} onClick={() => choose({ from: 0, to: count - 1 })}>
+          {t("practice.allBars")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** How the last notes sat against the beat. */
+function TimingMeter() {
+  const running = phase.value === "countIn" || phase.value === "playing";
+  const recent = (running ? outcomes.value : [])
+    .filter((outcome) => outcome !== null && outcome.kind !== "miss" && outcome.error !== null)
+    .slice(-8);
+  return (
+    <div class="timing-meter">
+      <div class="row spread small muted">
+        <span>{t("practice.early")}</span>
+        <span>{t("practice.late")}</span>
+      </div>
+      <div class="timing" role="img" aria-label={t("practice.recentErrors", { count: recent.length })}>
+        <div class="zone" />
+        <div class="centre" />
+        {recent.map((outcome, i) => {
+          const ms = Math.max(-150, Math.min(150, (outcome?.error ?? 0) * 1000));
+          return (
+            <div
+              key={i}
+              class={`blip ${outcome?.kind === "hit" ? "" : "off"}`}
+              style={{ left: `${50 + (ms / 150) * 50}%`, opacity: 0.35 + (0.65 * (i + 1)) / recent.length }}
+            />
+          );
+        })}
+      </div>
+      <div class="scale">
+        <span>−150</span>
+        <span>0</span>
+        <span>+150 {t("common.ms")}</span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What is due and how it is going. It is there before a session too, with
+ * the first note of the bars that are chosen.
+ */
+function Hud() {
+  const set = choice.value;
+  const running = phase.value === "countIn" || phase.value === "playing";
+  const tempo = (running ? mode.value : set.mode) === "tempo";
+  const list = running ? rangeSteps.value : steps.value.filter((step) => step.bar >= set.from && step.bar <= set.to);
+  const index = running ? currentStep.value : 0;
+  const step = list[index];
+  const next = list[index + 1];
+  const wanted = step === undefined ? "—" : describeStep(step);
+  const decided = running ? outcomes.value.filter((outcome) => outcome !== null) : [];
+  const hits = decided.filter((outcome) => outcome?.kind !== "miss").length;
+  const row = streaks(running ? outcomes.value : []);
+  return (
+    <section class={`hud ${tempo ? "" : "wide"}`} aria-label={t("practice.feedback")}>
+      <div>
+        <div class="small muted">{t(phase.value === "playing" ? "practice.now" : "practice.ready")}</div>
+        <div id="expected-label" class={`now ${wanted.length > 12 ? "long" : ""}`}>
+          {wanted}
+        </div>
+        <div class="small muted next">{next === undefined ? "\u00a0" : t("practice.next", { label: describeStep(next) })}</div>
+      </div>
+      {tempo ? (
+        <>
+          <TimingMeter />
+          <div>
+            <div class="figure">
+              {hits} / {decided.length} <small>{t("practice.hits")}</small>
+            </div>
+            <div id="streak" class="small muted">
+              {t("practice.streak", { now: row.now, best: row.best })}
+            </div>
+          </div>
+        </>
+      ) : (
+        <div>
+          <div class="small muted">{t("practice.heard")}</div>
+          <div class="figure">{heardNote.value === "" ? "—" : heardNote.value}</div>
+          <div class="small muted">
+            {t("practice.waitHint")}
+            {attempts.value > 1 ? ` ${t("practice.attempts", { count: attempts.value })}` : ""}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** What plays along with a pass: tracks of the score, or a recording, and how loud. */
+function AlongPanel() {
+  const set = choice.value;
+  const running = phase.value === "countIn" || phase.value === "playing";
+  const preparing = preparingBacking.value;
+  const { recorded, others, any } = playsAlong();
+  return (
+    <div class="stack" style={{ gap: "20px" }}>
+      <section class="stack" aria-labelledby="along-score">
+        <h3 id="along-score">{t("practice.fromScore")}</h3>
         <div class="row" style={{ gap: "8px" }}>
           <button
             type="button"
@@ -342,123 +583,29 @@ function Toolbar() {
           >
             {t("practice.guide")}
           </button>
-          {along && (
-            <label class="row small muted" style={{ gap: "8px" }}>
-              {t("practice.backingVolume")}
-              <input
-                id="backing-volume"
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={settings.value.backingVolume}
-                onInput={(event) => setBackingVolume(Number(event.currentTarget.value))}
-              />
-            </label>
-          )}
         </div>
-      )}
-
-      <div id="progress" class="muted" role="status" style={{ marginLeft: "auto" }}>
-        {progress}
-      </div>
-      {along && (
-        <p id="backing-note" class="small muted" style={{ flexBasis: "100%" }}>
+        <p class="small muted">{t(others ? "practice.fromScoreNote" : "practice.fromScoreAlone")}</p>
+      </section>
+      <RecordingCard />
+      <label class="row small muted" style={{ gap: "8px" }}>
+        {t("practice.backingVolume")}
+        <input
+          id="backing-volume"
+          class="grow"
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          value={settings.value.backingVolume}
+          onInput={(event) => setBackingVolume(Number(event.currentTarget.value))}
+        />
+      </label>
+      {any && (
+        <p id="backing-note" class="small muted">
           {t("practice.backingNote")}
         </p>
       )}
-    </section>
-  );
-}
-
-/** How the last notes sat against the beat. */
-function TimingMeter() {
-  const recent = outcomes.value
-    .filter((outcome) => outcome !== null && outcome.kind !== "miss" && outcome.error !== null)
-    .slice(-8);
-  return (
-    <div class="card" style={{ flex: "2 1 420px" }}>
-      <div class="row spread small muted">
-        <span>{t("practice.early")}</span>
-        <span>{t("practice.errorAxis")}</span>
-        <span>{t("practice.late")}</span>
-      </div>
-      <div class="timing" role="img" aria-label={t("practice.recentErrors", { count: recent.length })}>
-        <div class="zone" />
-        <div class="centre" />
-        {recent.map((outcome, i) => {
-          const ms = Math.max(-150, Math.min(150, (outcome?.error ?? 0) * 1000));
-          return (
-            <div
-              key={i}
-              class={`blip ${outcome?.kind === "hit" ? "" : "off"}`}
-              style={{ left: `${50 + (ms / 150) * 50}%`, opacity: 0.35 + (0.65 * (i + 1)) / recent.length }}
-            />
-          );
-        })}
-      </div>
-      <div class="scale">
-        <span>−150</span>
-        <span>−50</span>
-        <span>0</span>
-        <span>+50</span>
-        <span>+150</span>
-      </div>
     </div>
-  );
-}
-
-function Feedback() {
-  const steps = rangeSteps.value;
-  const step = steps[currentStep.value];
-  if (step === undefined) {
-    return null;
-  }
-  const next = steps[currentStep.value + 1];
-  const wanted = describeStep(step);
-  const decided = outcomes.value.filter((outcome) => outcome !== null);
-  const hits = decided.filter((outcome) => outcome?.kind !== "miss").length;
-  const row = streaks(outcomes.value);
-  return (
-    <section class="cards" aria-label={t("practice.feedback")}>
-      <div class="card" style={{ flex: "1 1 260px" }}>
-        <div class="small muted">{t(phase.value === "countIn" ? "practice.ready" : "practice.now")}</div>
-        <div id="expected-label" class={`now ${wanted.length > 12 ? "long" : ""}`}>
-          {wanted}
-        </div>
-        {next !== undefined && (
-          <div class="small muted" style={{ marginTop: "8px" }}>
-            {t("practice.next", { label: describeStep(next) })}
-          </div>
-        )}
-      </div>
-      {mode.value === "tempo" ? (
-        <>
-          <TimingMeter />
-          <div class="card stack" style={{ flex: "1 1 220px", gap: "8px" }}>
-            <div class="small muted">{t("practice.thisPass")}</div>
-            <div class="figure">
-              {hits} / {decided.length} <small>{t("practice.hits")}</small>
-            </div>
-            <div id="streak" class="small muted">
-              {t("practice.streak", { now: row.now, best: row.best })}
-            </div>
-            <div class="small muted">
-              {passSpeed.value}% · {passBpm.value} BPM
-            </div>
-          </div>
-        </>
-      ) : (
-        <div class="card stack" style={{ flex: "2 1 420px", gap: "8px" }}>
-          <div class="small muted">{t("practice.heard")}</div>
-          <div class="figure">{heardNote.value === "" ? "—" : heardNote.value}</div>
-          <div class="small muted">
-            {t("practice.waitHint")}
-            {attempts.value > 1 ? ` ${t("practice.attempts", { count: attempts.value })}` : ""}
-          </div>
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -662,13 +809,32 @@ function CheckCard({ check }: { check: ChordCheck }) {
 export function Practice() {
   const opened = piece.value;
   const tracks = score.value?.tracks ?? [];
-  const over = phase.value === "finished" || phase.value === "stopped";
+  const tempo = choice.value.mode === "tempo";
   const check = opened === null ? undefined : readChordCheck(opened.id);
   const progression = opened === null ? undefined : readProgression(opened.id);
   const shelf = opened?.kind === "file" ? "library.mine" : opened?.kind === "chord" ? "library.drills" : "library.basics";
+
+  // The results open when a session is over, and make room when the next begins.
+  useSignalEffect(() => {
+    const now = phase.value;
+    if (now === "finished" || now === "stopped") {
+      panel.value = "results";
+    } else if (panel.peek() === "results") {
+      panel.value = "none";
+    }
+  });
+  // What plays along is a matter of tempo mode alone.
+  useSignalEffect(() => {
+    if (choice.value.mode !== "tempo" && panel.peek() === "along") {
+      panel.value = "none";
+    }
+  });
+  const over = phase.value === "finished" || phase.value === "stopped";
+  const open = panel.value === "results" && !over ? "none" : panel.value;
+
   return (
-    <div class="column">
-      <header class="row">
+    <div class="column practice">
+      <header class="row practice-head">
         <div class="grow">
           <div class="small muted">
             <a class="muted" href={hrefTo("library")}>
@@ -697,11 +863,38 @@ export function Practice() {
       {backingError.value !== null && <div class="message" role="alert">{say(backingError.value)}</div>}
       {check !== undefined && <CheckCard check={check} />}
       {progression !== undefined && <ProgressionCard progression={progression} />}
-      <Toolbar />
-      {opened !== null && choice.value.mode === "tempo" && settings.value.lane && <Lane />}
-      {opened !== null && choice.value.mode === "tempo" && <RecordingCard />}
-      <Sheet />
-      {over ? <Results /> : <Feedback />}
+
+      <div class="card console">
+        <Transport />
+        <BarMap />
+        <div class={`stage ${tempo && settings.value.lane ? "" : "bare"}`}>
+          {opened !== null && tempo && settings.value.lane && <Lane />}
+          <Hud />
+        </div>
+      </div>
+
+      <div class={`card desk ${open === "none" ? "" : "split"}`}>
+        <Sheet />
+        {open !== "none" && (
+          <aside class="panel" aria-labelledby="panel-title">
+            <div class="row spread">
+              <h2 id="panel-title">{t(open === "along" ? "practice.along" : "practice.results")}</h2>
+              <button
+                type="button"
+                id="panel-close"
+                class="button square"
+                aria-label={t("practice.closePanel")}
+                onClick={() => {
+                  panel.value = "none";
+                }}
+              >
+                ×
+              </button>
+            </div>
+            {open === "along" ? <AlongPanel /> : <Results />}
+          </aside>
+        )}
+      </div>
     </div>
   );
 }
