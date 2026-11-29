@@ -139,6 +139,8 @@ The app has four screens, reached from the rail on the left.
     *   *Strictness* has four settings. *Game* is for playing along: a
         chord counts although some of its strings do not sound. The single
         thresholds behind them can be changed under *Advanced*.
+    *   The *Metronome* has several sounds. All but *High* are for
+        headphones; see the section on tempo mode.
     *   *Language* sets the language of the interface.
 1.  **Library**: choose a built-in exercise, or import scores under *My
     scores*: drop the files onto the box there, or press *Choose files*.
@@ -599,9 +601,14 @@ at all.
 *   **Loop** starts the next pass after the last bar, with a bar of count-in in
     between. With *Speed up*, a pass that hits nine notes in ten raises the
     speed of the next one by 5 %, up to 100 %.
-*   With the **metronome** off, only the count-in clicks. The clicks are
-    deliberately pitched above 5 kHz, where the attack detector does not
-    listen, so through speakers they are not taken for playing.
+*   With the **metronome** off, only the count-in clicks. Its sound is
+    chosen on the setup screen. Five of the six sounds lie where a guitar
+    does, which is easier on the ear, and where the app listens: from
+    speakers, a microphone hears each click as an attack and as a strum, so
+    they are for headphones or a guitar plugged in. *High* is pitched above
+    5 kHz, where the attack detector does not listen, and may come from
+    speakers. In a bar of six, nine or twelve beats, every third beat has a
+    click of its own, between that of the first beat and the others.
 *   **Backing** plays the other tracks of the score along, and **Guide** the
     track that is practised, both by alphaTab's synthesizer. They begin with
     the first bar, after the count-in, and follow the speed of the pass.
@@ -727,8 +734,11 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     and the timing of each bar.
 *   `src/plan.ts`: lays a range of bars out as a pass, with the time of every
     note and click, and holds the rule by which a loop speeds up.
-*   `src/metronome.ts`: the clicks, and the latency worked out from the times
-    of clicks and attacks.
+*   `src/metronome.ts`: the sounds of the metronome, made of sines and
+    filtered noise, and the latency worked out from the times of clicks and
+    attacks.
+*   `src/click-sounds.ts`: the table of the sounds that come from StemDeck,
+    under a licence of its own.
 *   `src/backing.ts`: tracks of a score rendered to audio by alphaTab's
     synthesizer, straightened to one tempo and without repeats, as a pass
     is.
@@ -827,6 +837,11 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     judgement have only been tested on synthesized signals and a simulated
     microphone.
 *   Tempo mode resolves time to one analysis hop, about 11 ms.
+*   The sound the metronome has unless another is chosen is heard by the
+    app. Whoever plays to a microphone with the clicks coming from speakers
+    has to choose *High*, or clicks are judged as playing: in the tests each
+    is an attack and a strum even at a thirtieth of its loudness. The app
+    does not know where its sound comes out, so it cannot choose for them.
 *   What plays along has been checked in two halves, not as a whole: the
     rendered audio by listening to it with the detection core, where every
     note lies within 25 ms of its place in the pass, and its start in a
@@ -949,4 +964,21 @@ at least 6 dB below the level gate, or room noise is taken for sound.
 
 ## Licence
 
-Guitauri is licensed under the [Mozilla Public License 2.0](LICENSE).
+Guitauri is free software. Its source is under the
+[Mozilla Public License 2.0](LICENSE), all but one file:
+
+*   `src/click-sounds.ts`, the table of five of the metronome's sounds, is
+    taken from [StemDeck](https://github.com/stemdeckapp/stemdeck) and is
+    under the
+    [GNU Affero General Public License, version 3 only](LICENSES/AGPL-3.0-only.txt).
+    The file says where in StemDeck it comes from and what was changed.
+
+The Mozilla Public License lets its files be combined with work under that
+licence, and the whole be passed on under it. So Guitauri as a whole, and
+the app built from it, is under the GNU Affero General Public License,
+version 3 only: whoever passes the app on, changed or not, or lets others
+use a changed one over a network, owes them its source under that licence.
+Every file other than the one named can still be used on its own under the
+Mozilla Public License.
+
+The source of a release is this repository at the tag of its version.

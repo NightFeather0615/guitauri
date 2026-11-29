@@ -3,7 +3,8 @@ import { describe, expect, test } from "vitest";
 import { type TimedResult, type TimedTarget, TempoSession } from "../src/dsp/tempo";
 import { DEFAULT_VERIFIER_OPTIONS } from "../src/dsp/verifier";
 import { judgingFor } from "../src/app/settings";
-import { CLICK_SECONDS, CLICKS, measureLatency } from "../src/metronome";
+import { StrumDetector } from "../src/dsp/strum";
+import { beatKind, CLICK_SOUNDS, type ClickKind, clickSound, measureLatency, renderClick } from "../src/metronome";
 import { analyze, CONDITIONS } from "./helpers";
 import { pitchesOf, SHAPES, strum, synthesize, type SynthNote } from "./synth";
 
@@ -156,47 +157,129 @@ describe.each(CONDITIONS)("tempo mode, $name", (condition) => {
   });
 });
 
-/** Clicks as the app plays them, twice a second, over faint noise. */
-function clicks(frequency: number, level: number): Float32Array {
+/**
+ * Clicks as the app plays them, twice a second, over faint noise. `share` is
+ * how much of their loudness reaches the microphone.
+ */
+function clicks(kind: ClickKind, sound: string, share: number): Float32Array {
   const sampleRate = 48000;
   const signal = synthesize([], { duration: 3, noise: 0.001 });
+  const click = renderClick(kind, sound, sampleRate);
   for (let beat = 0; beat < 5; beat++) {
     const begin = Math.round((0.3 + beat * 0.5) * sampleRate);
-    const length = Math.round(CLICK_SECONDS * sampleRate);
-    for (let i = 0; i < length; i++) {
-      const envelope = Math.sin((Math.PI * i) / length) ** 2;
-      signal[begin + i] += level * envelope * Math.sin((2 * Math.PI * frequency * i) / sampleRate);
+    for (let i = 0; i < click.length; i++) {
+      signal[begin + i] += share * click[i];
     }
   }
   return signal;
 }
 
-function attacksIn(signal: Float32Array): number[] {
-  const times: number[] = [];
+/** When attacks are heard in `signal`, and how many strums. */
+function heardIn(signal: Float32Array): { attacks: number[]; strums: number } {
+  const attacks: number[] = [];
+  const detector = new StrumDetector();
+  let strums = 0;
   analyze(signal, (frame) => {
     if (frame.onset) {
-      times.push(frame.time);
+      attacks.push(frame.time);
+    }
+    if (detector.push(frame) !== null) {
+      strums++;
     }
   });
-  return times;
+  return { attacks, strums };
 }
 
+const BEATS = ["accent", "group", "beat"] as const;
+
 describe("clicks", () => {
-  // At a level well above the guitar's, as from a speaker next to the
-  // microphone.
-  test.each(["accent", "beat"] as const)("the metronome's %s is not taken for an attack", (kind) => {
-    expect(attacksIn(clicks(CLICKS[kind].frequency, 0.5))).toEqual([]);
+  // As loud as from a speaker next to the microphone, and as from across
+  // the room.
+  const quiet = CLICK_SOUNDS.filter((sound) => sound.unheard);
+  const loud = CLICK_SOUNDS.filter((sound) => !sound.unheard);
+
+  test("one sound is for speakers, and the first is not it", () => {
+    expect(CLICK_SOUNDS.map((sound) => sound.id)).toEqual(["classic", "woodblock", "rimshot", "soft", "cowbell", "high"]);
+    expect(quiet.map((sound) => sound.id)).toEqual(["high"]);
+    expect(CLICK_SOUNDS[0].unheard).toBe(false);
   });
 
+  test.each(quiet.flatMap((sound) => BEATS.map((kind) => ({ sound: sound.id, kind }))))(
+    "the $kind of the sound $sound is taken for neither an attack nor a strum",
+    ({ sound, kind }) => {
+      for (const share of [1, 0.1]) {
+        expect(heardIn(clicks(kind, sound, share))).toEqual({ attacks: [], strums: 0 });
+      }
+    },
+  );
+
+  // Why they are for headphones: even faint, each click is an attack and a
+  // strum to the app.
+  test.each(loud.flatMap((sound) => BEATS.map((kind) => ({ sound: sound.id, kind }))))(
+    "the $kind of the sound $sound is heard as playing would be",
+    ({ sound, kind }) => {
+      for (const share of [1, 0.03]) {
+        const heard = heardIn(clicks(kind, sound, share));
+        expect(heard.attacks).toHaveLength(5);
+        expect(heard.strums).toBe(5);
+      }
+    },
+  );
+
   test("the click for measuring latency is heard, also when faint", () => {
-    for (const level of [0.5, 0.02]) {
-      const times = attacksIn(clicks(CLICKS.cue.frequency, level));
+    for (const share of [0.7, 0.03]) {
+      // Whatever sound the metronome has.
+      const times = heardIn(clicks("cue", "high", share)).attacks;
       expect(times.length).toBe(5);
       times.forEach((time, beat) => {
         expect(time - (0.3 + beat * 0.5)).toBeGreaterThan(0);
         expect(time - (0.3 + beat * 0.5)).toBeLessThan(0.04);
       });
     }
+  });
+});
+
+describe("the sounds of the metronome", () => {
+  test.each(CLICK_SOUNDS)("$id is as long as its longest part, and no louder than it should be", (sound) => {
+    for (const kind of BEATS) {
+      const samples = renderClick(kind, sound.id, 48000);
+      const longest = Math.max(...sound.voices[kind].map((part) => part.decay));
+      expect(samples.length).toBe(Math.round(longest * 48000));
+      const peak = samples.reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
+      expect(peak).toBeGreaterThan(0.2);
+      expect(peak).toBeLessThanOrEqual(0.7);
+      // It ends in silence, not in a step.
+      expect(Math.abs(samples[samples.length - 1])).toBeLessThan(0.001);
+    }
+  });
+
+  test.each(CLICK_SOUNDS)("the first beat of a bar is the loudest of $id", (sound) => {
+    const energy = (kind: (typeof BEATS)[number]) =>
+      renderClick(kind, sound.id, 48000).reduce((sum, sample) => sum + sample * sample, 0);
+    expect(energy("accent")).toBeGreaterThan(energy("group"));
+    expect(energy("group")).toBeGreaterThan(energy("beat"));
+  });
+
+  test("a click is the same every time, noise and all", () => {
+    expect(renderClick("accent", "rimshot", 44100)).toEqual(renderClick("accent", "rimshot", 44100));
+  });
+
+  test("a sound that is not known is the first one", () => {
+    expect(clickSound("none such").id).toBe(CLICK_SOUNDS[0].id);
+    expect(renderClick("beat", "none such", 48000)).toEqual(renderClick("beat", CLICK_SOUNDS[0].id, 48000));
+  });
+
+  test("bars of six, nine and twelve beats fall into groups of three", () => {
+    const kinds = (beats: number) => Array.from({ length: beats }, (_, beat) => beatKind(beat, beats)[0]).join("");
+    expect(kinds(4)).toBe("abbb");
+    expect(kinds(3)).toBe("abb");
+    expect(kinds(6)).toBe("abbgbb");
+    expect(kinds(9)).toBe("abbgbbgbb");
+    expect(kinds(12)).toBe("abbgbbgbbgbb");
+    expect(kinds(5)).toBe("abbbb");
+    // Counted on through the bars.
+    expect(beatKind(6, 6)).toBe("accent");
+    expect(beatKind(9, 6)).toBe("group");
   });
 });
 

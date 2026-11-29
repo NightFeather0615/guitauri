@@ -2,7 +2,7 @@
 name = "guitauri"
 version = "0.10.1"
 description = "Guitar practice with microphone-based judging"
-license = "MPL-2.0"
+license = "MPL-2.0 AND AGPL-3.0-only"
 edition = "2024"
 rust-version = "1.90"
 

@@ -1,4 +1,5 @@
 import { DEFAULT_VERIFIER_OPTIONS, type VerifierOptions } from "../dsp/verifier";
+import { CLICK_SOUNDS } from "../metronome";
 import type { Language } from "./i18n";
 
 /** How forgiving the judging is. */
@@ -17,6 +18,8 @@ export interface Settings {
   dailyGoalMinutes: number;
   /** How loud what plays along is, 0 to 1. */
   backingVolume: number;
+  /** The id of the sound the metronome has. */
+  clickSound: string;
   /** The language of the interface. */
   language: Language;
 }
@@ -28,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   overrides: {},
   dailyGoalMinutes: 20,
   backingVolume: 0.7,
+  clickSound: CLICK_SOUNDS[0].id,
   language: "auto",
 };
 

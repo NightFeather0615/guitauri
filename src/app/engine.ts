@@ -25,7 +25,7 @@ import {
 import { type TimedResult, TempoSession } from "../dsp/tempo";
 import { Tuner, type TunerReading, TuningCheck } from "../dsp/tuner";
 import type { MatchKind } from "../dsp/verifier";
-import { measureLatency, Metronome, playClick } from "../metronome";
+import { type ClickKind, beatKind, measureLatency, Metronome, playClick } from "../metronome";
 import { DEFAULT_SPEED_RULE, nextSpeed, type PassPlan, planPass, summarize } from "../plan";
 import { type BarInfo, barsOf, extractSteps, type Step, TICKS_PER_QUARTER, writtenNotes } from "../score";
 import { download } from "./download";
@@ -61,6 +61,11 @@ function currentJudging(): Judging {
 /** What went wrong, in the words of whatever failed. */
 function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Schedules a click of the metronome, in the sound that is chosen. */
+function click(output: AudioNode, time: number, kind: ClickKind): void {
+  playClick(output, time, kind, settings.value.clickSound);
 }
 
 /** Sets a signal only when the value differs, to spare the screen. */
@@ -616,9 +621,9 @@ function beginPass(speed: number, start: number): void {
   const expected = plan.steps.map((step) => downbeat + step.offset + latency - offset);
   const output = context.createGain();
   output.connect(context.destination);
-  for (const click of plan.clicks) {
-    if (click.offset < 0 || config.click) {
-      playClick(output, downbeat + click.offset, click.accent ? "accent" : "beat");
+  for (const planned of plan.clicks) {
+    if (planned.offset < 0 || config.click) {
+      click(output, downbeat + planned.offset, planned.kind);
     }
   }
   const audio = backings.get(backingKey(config, speed) ?? "")?.buffer ?? null;
@@ -1246,9 +1251,9 @@ export async function auditionRecording(from: number): Promise<void> {
   const output = context.createGain();
   output.connect(context.destination);
   const begins = context.currentTime + 0.2;
-  for (const click of plan.clicks) {
-    if (click.offset >= 0) {
-      playClick(output, begins + click.offset, click.accent ? "accent" : "beat");
+  for (const planned of plan.clicks) {
+    if (planned.offset >= 0) {
+      click(output, begins + planned.offset, planned.kind);
     }
   }
   playRecording(output, begins, from, plan.duration);
@@ -1337,18 +1342,16 @@ export async function startChanges(wanted: ChangesConfig): Promise<boolean> {
     onsets: [],
     truncated: false,
   };
-  // The clicks are pitched above what the detector listens to, so that
-  // through speakers they are not taken for strums.
   const output = context.createGain();
   output.connect(context.destination);
   const firstClick = context.currentTime + 0.3;
   for (let i = 0; i < COUNTDOWN; i++) {
-    playClick(output, firstClick + i, "beat");
+    click(output, firstClick + i, "beat");
   }
   const go = firstClick + COUNTDOWN;
-  playClick(output, go, "accent");
-  playClick(output, go + wanted.seconds, "accent");
-  playClick(output, go + wanted.seconds + 0.2, "accent");
+  click(output, go, "accent");
+  click(output, go + wanted.seconds, "accent");
+  click(output, go + wanted.seconds + 0.2, "accent");
   const begins = go - clockOffset;
   changes = {
     config: wanted,
@@ -1528,7 +1531,7 @@ export async function startStrum(wanted: StrumConfig): Promise<boolean> {
   // A bar of count-in, then a click to every beat, the first of a bar marked.
   const first = context.currentTime + 0.3;
   for (let i = 0; i < (wanted.bars + 1) * wanted.beats; i++) {
-    playClick(output, first + i * beat, i % wanted.beats === 0 ? "accent" : "beat");
+    click(output, first + i * beat, beatKind(i, wanted.beats));
   }
   const go = first + wanted.beats * beat;
   // What is strummed on a click is heard this much after the click was due.
@@ -1819,7 +1822,7 @@ export function startTimed(wanted: TimedConfig): void {
   // On the clock of the audio, the end is heard on time whatever the page does.
   const ends = context.currentTime + wanted.seconds;
   for (let i = 0; i < 3; i++) {
-    playClick(output, ends + i * 0.2, "accent");
+    click(output, ends + i * 0.2, "accent");
   }
   if (wanted.bpm !== null) {
     startMetronome(wanted.bpm, wanted.beats);
@@ -1959,7 +1962,7 @@ export const metronomeBeat = signal(-1);
 export const metronomeTick = signal(false);
 
 export function startMetronome(bpm: number, beatsPerBar: number): void {
-  metronome ??= new Metronome(toolsContext());
+  metronome ??= new Metronome(toolsContext(), () => settings.value.clickSound);
   metronome.start(bpm, beatsPerBar);
   metronomeRunning.value = true;
 }

@@ -1,3 +1,4 @@
+import { type BeatKind, beatKind } from "./metronome";
 import type { BarInfo } from "./score";
 import { TICKS_PER_QUARTER } from "./score";
 
@@ -7,6 +8,8 @@ export interface PlannedClick {
   offset: number;
   /** Whether it is the first beat of a bar. */
   accent: boolean;
+  /** Which click it gets: the first of a bar, of a group within it, or any other. */
+  kind: BeatKind;
 }
 
 /** One time through a range of bars at a fixed tempo. */
@@ -51,6 +54,7 @@ export function planPass(
     plan.clicks.push({
       offset: beat * first.beatTicks * seconds - plan.countIn,
       accent: beat === 0,
+      kind: beatKind(beat, first.beats),
     });
   }
   for (const bar of range) {
@@ -58,6 +62,7 @@ export function planPass(
       plan.clicks.push({
         offset: (bar.tick - first.tick + tick) * seconds,
         accent: tick === 0,
+        kind: beatKind(tick / bar.beatTicks, bar.beats),
       });
     }
   }

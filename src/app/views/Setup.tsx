@@ -3,6 +3,7 @@ import { useEffect } from "preact/hooks";
 import { midiToName } from "../../dsp/notes";
 import { STANDARD_TUNING } from "../../dsp/tuner";
 import type { VerifierOptions } from "../../dsp/verifier";
+import { CLICK_SOUNDS, clickSound } from "../../metronome";
 import { type AvailableUpdate, appVersion, findUpdate, isDesktopApp } from "../../update";
 import {
   calibrate,
@@ -34,6 +35,7 @@ import {
 } from "../engine";
 import { type Language, LOCALES, type Message, type MessageKey, say, t } from "../i18n";
 import { judgingFor, type Strictness } from "../settings";
+import { OutsideLink } from "./items";
 
 /** What went wrong, in the words of whatever failed. */
 function reasonOf(error: unknown): string {
@@ -242,6 +244,9 @@ const SLIDERS: Slider[] = [
   { key: "gateDb", min: -70, max: -20, step: 1 },
 ];
 
+/** Where the source of the app is, with its licences. */
+const SOURCE = "https://github.com/NightFeather0615/guitauri";
+
 const STRICTNESS: Strictness[] = ["game", "loose", "standard", "strict"];
 
 function JudgingCard() {
@@ -355,6 +360,23 @@ function MetronomeCard() {
           />
         </label>
       </div>
+      <label class="field">
+        {t("setup.clickSound")}
+        <select
+          id="click-sound"
+          value={clickSound(settings.value.clickSound).id}
+          onChange={(event) => updateSettings({ clickSound: event.currentTarget.value })}
+        >
+          {CLICK_SOUNDS.map((sound) => (
+            <option key={sound.id} value={sound.id}>
+              {t(`click.${sound.id}` as MessageKey)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p id="click-note" class="small muted">
+        {t(clickSound(settings.value.clickSound).unheard ? "setup.clickUnheard" : "setup.clickHeard")}
+      </p>
       <div class="row">
         <button type="button" id="metro-toggle" class={`button ${running ? "" : "primary"}`} onClick={() => (running ? stopMetronome() : startMetronome(bpm.value, beats.value))}>
           {t(running ? "common.stop" : "common.start")}
@@ -464,6 +486,10 @@ function AboutCard() {
       ) : (
         <p class="small muted">{t("update.browser")}</p>
       )}
+      <p id="licence" class="small muted">
+        {t("setup.licence")}{" "}
+        <OutsideLink href={SOURCE}>{t("setup.source")}</OutsideLink>
+      </p>
     </section>
   );
 }

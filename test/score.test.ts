@@ -173,6 +173,8 @@ describe("timing", () => {
     // Six eighth notes of half a second each.
     expect(plan.countIn).toBe(3);
     expect(plan.clicks.length).toBe(12);
+    // Two groups of three to the bar, in the count-in as in the bar.
+    expect(plan.clicks.map((click) => click.kind[0]).join("")).toBe("abbgbbabbgbb");
     expect(plan.steps.map((step) => step.offset)).toEqual([0, 0.5, 1, 1.5, 2, 2.5]);
   });
 
