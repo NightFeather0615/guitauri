@@ -139,10 +139,11 @@ The app has four screens, reached from the rail on the left.
     *   *Strictness* has three settings. The single thresholds behind them can
         be changed under *Advanced*.
     *   *Language* sets the language of the interface.
-1.  **Library**: choose a built-in exercise, or import a score with *Import
-    score* or by dropping the file onto the page. Imported scores are kept on
-    the device, in the browser's storage. *Chord changes* is opened from here
-    as well.
+1.  **Library**: choose a built-in exercise, or import scores under *My
+    scores*: drop the files onto the box there, or press *Choose files*.
+    Several can be taken at once, and each that cannot be read is named
+    with the reason. Imported scores are kept on the device, in the
+    browser's storage. *Chord changes* is opened from here as well.
 1.  **Practice**: choose the mode and, if only a passage is wanted, the bars,
     then press *Start*.
     *   Wait mode: play what the score marks. It moves on to the next note once

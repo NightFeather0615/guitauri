@@ -794,6 +794,11 @@ body {
   background: #f8f9fa;
 }
 
+.drop > svg {
+  flex: none;
+  color: var(--muted);
+}
+
 .drop.over {
   border-color: var(--focus);
   background: var(--focus-wash);

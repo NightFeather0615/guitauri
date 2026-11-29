@@ -308,20 +308,28 @@ function Drills() {
   );
 }
 
+/** Whether what is dragged over the window is files. */
+function holdsFiles(event: DragEvent): boolean {
+  return event.dataTransfer?.types.includes("Files") === true;
+}
+
 export function Library() {
   const input = useRef<HTMLInputElement>(null);
   const over = useSignal(false);
-  const error = useSignal<{ name: string; reason: string } | null>(null);
+  /** The files of the last import that could not be read, and why. */
+  const errors = useSignal<{ name: string; reason: string }[]>([]);
 
-  const importFiles = async (list: FileList | null) => {
-    error.value = null;
-    for (const file of list ?? []) {
+  const importFiles = async (list: readonly File[]) => {
+    errors.value = [];
+    const failed: { name: string; reason: string }[] = [];
+    for (const file of list) {
       try {
         await addFile(file.name, await file.arrayBuffer());
       } catch (reason) {
-        error.value = { name: file.name, reason: reason instanceof Error ? reason.message : String(reason) };
+        failed.push({ name: file.name, reason: reason instanceof Error ? reason.message : String(reason) });
       }
     }
+    errors.value = failed;
     await refreshFiles();
   };
 
@@ -329,34 +337,18 @@ export function Library() {
     <div class="column">
       <header class="row">
         <h1 class="grow">{t("nav.library")}</h1>
-        <button type="button" class="button primary" onClick={() => input.current?.click()}>
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />
-          </svg>
-          {t("library.import")}
-        </button>
-        <input
-          ref={input}
-          id="import"
-          type="file"
-          multiple
-          hidden
-          accept=".gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.mxl,.xml,.capx"
-          onChange={(event) => {
-            void importFiles(event.currentTarget.files);
-            event.currentTarget.value = "";
-          }}
-        />
       </header>
 
       <Drills />
 
       <section class="stack" aria-labelledby="mine-title">
         <h2 id="mine-title">{t("library.mine")}</h2>
-        {error.value !== null && (
-          <div class="message" role="alert">
-            {t("library.unreadable", error.value)}
-          </div>
+        {errors.value.length > 0 && (
+          <ul class="plain message stack" role="alert" style={{ gap: "4px" }}>
+            {errors.value.map((error, at) => (
+              <li key={at}>{t("library.unreadable", error)}</li>
+            ))}
+          </ul>
         )}
         {files.value.length > 0 && (
           <div class="card table-scroll">
@@ -364,22 +356,48 @@ export function Library() {
           </div>
         )}
         <div
-          class={`drop ${over.value ? "over" : ""}`}
+          class={`drop row ${over.value ? "over" : ""}`}
           onDragOver={(event) => {
-            event.preventDefault();
-            over.value = true;
+            if (holdsFiles(event)) {
+              event.preventDefault();
+              over.value = true;
+            }
           }}
-          onDragLeave={() => {
-            over.value = false;
+          onDragLeave={(event) => {
+            // Going over what is in the box is not leaving it.
+            if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+              over.value = false;
+            }
           }}
           onDrop={(event) => {
             event.preventDefault();
             over.value = false;
-            void importFiles(event.dataTransfer?.files ?? null);
+            void importFiles([...(event.dataTransfer?.files ?? [])]);
           }}
         >
-          <div style={{ fontWeight: 500 }}>{t("library.dropTitle")}</div>
-          <div class="small muted">{t("library.dropNote")}</div>
+          <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />
+          </svg>
+          <div class="grow stack" style={{ gap: "4px" }}>
+            <div style={{ fontWeight: 500 }}>{t("library.dropTitle")}</div>
+            <div class="small muted">{t("library.dropNote")}</div>
+          </div>
+          <button type="button" class="button primary" onClick={() => input.current?.click()}>
+            {t("library.import")}
+          </button>
+          <input
+            ref={input}
+            id="import"
+            type="file"
+            multiple
+            hidden
+            accept=".gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.mxl,.xml,.capx"
+            onChange={(event) => {
+              // The files are taken out of the field before it is cleared, which empties its list.
+              void importFiles([...(event.currentTarget.files ?? [])]);
+              event.currentTarget.value = "";
+            }}
+          />
         </div>
       </section>
 

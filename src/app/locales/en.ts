@@ -250,11 +250,11 @@ export const en = {
   "plan.timedClickIn": "Not judged · the time is kept, metronome at {bpm} BPM, {beats} to a bar",
   "plan.timedPart": "{minutes} min so far",
 
-  "library.import": "Import score",
+  "library.import": "Choose files",
   "library.drills": "Drills",
   "library.mine": "My scores",
   "library.unreadable": "“{name}” cannot be read: {reason}",
-  "library.dropTitle": "Drop score files here, or press Import score",
+  "library.dropTitle": "Drop score files here, or choose them",
   "library.dropNote":
     "Guitar Pro (.gp, .gp5, .gpx) and MusicXML. Scores stay on this device. Once imported, you can choose the track and practise just a few bars.",
   "library.basics": "Basic exercises",

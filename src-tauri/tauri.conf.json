@@ -14,6 +14,7 @@
       {
         "title": "Guitauri",
         "decorations": false,
+        "dragDropEnabled": false,
         "width": 1200,
         "height": 900,
         "resizable": true,

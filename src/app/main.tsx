@@ -133,6 +133,16 @@ effect(() => {
   document.documentElement.lang = locale.value;
 });
 
+// A file dropped beside what takes files would be opened in place of the app.
+for (const type of ["dragover", "drop"] as const) {
+  window.addEventListener(type, (event) => {
+    if (!event.defaultPrevented && event.dataTransfer?.types.includes("Files") === true) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "none";
+    }
+  });
+}
+
 const root = document.getElementById("app");
 if (root !== null) {
   render(<App />, root);

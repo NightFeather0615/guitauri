@@ -241,11 +241,11 @@ export const zhTW: Messages = {
   "plan.timedClickIn": "不判定 · 只計時，節拍器 {bpm} BPM、每小節 {beats} 拍",
   "plan.timedPart": "已練 {minutes} 分鐘",
 
-  "library.import": "匯入樂譜",
+  "library.import": "選擇檔案",
   "library.drills": "專項練習",
   "library.mine": "我的樂譜",
   "library.unreadable": "「{name}」讀不出來：{reason}",
-  "library.dropTitle": "把樂譜檔拖到這裡，或按「匯入樂譜」",
+  "library.dropTitle": "把樂譜檔拖到這裡，或自己選檔案",
   "library.dropNote":
     "支援 Guitar Pro（.gp、.gp5、.gpx）與 MusicXML。樂譜只存在這台裝置上。匯入後可以選音軌、只練其中幾個小節。",
   "library.basics": "基礎練習",
