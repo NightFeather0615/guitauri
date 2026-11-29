@@ -216,8 +216,13 @@ function LatencyCard() {
   );
 }
 
+/** The thresholds that are numbers, which a slider can set. */
+type NumericOption = {
+  [K in keyof VerifierOptions]: VerifierOptions[K] extends number ? K : never;
+}[keyof VerifierOptions];
+
 interface Slider {
-  key: keyof VerifierOptions;
+  key: NumericOption;
   min: number;
   max: number;
   step: number;
@@ -237,7 +242,7 @@ const SLIDERS: Slider[] = [
   { key: "gateDb", min: -70, max: -20, step: 1 },
 ];
 
-const STRICTNESS: Strictness[] = ["loose", "standard", "strict"];
+const STRICTNESS: Strictness[] = ["game", "loose", "standard", "strict"];
 
 function JudgingCard() {
   const current = settings.value;
@@ -270,6 +275,10 @@ function JudgingCard() {
         <li class="row spread">
           <span>{t("setup.extraBass")}</span>
           <span>{t("setup.notWrong")}</span>
+        </li>
+        <li class="row spread">
+          <span>{t("setup.silentStrings")}</span>
+          <span id="silent-strings">{t(judging.options.lenientChords ? "setup.notWrong" : "setup.wrong")}</span>
         </li>
       </ul>
       <details>

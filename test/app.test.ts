@@ -183,6 +183,16 @@ describe("judging", () => {
   test("thresholds set by hand win over the strictness", () => {
     expect(judgingFor("strict", { toleranceCents: 80 }).options.toleranceCents).toBe(80);
   });
+
+  test("for playing along, only strings that do not sound are let off on top of loose", () => {
+    const game = judgingFor("game");
+    const loose = judgingFor("loose");
+    expect(game.options).toEqual({ ...loose.options, lenientChords: true });
+    expect(game.tolerance).toBe(loose.tolerance);
+    for (const strictness of ["loose", "standard", "strict"] as const) {
+      expect(judgingFor(strictness).options.lenientChords).toBe(false);
+    }
+  });
 });
 
 describe("history", () => {

@@ -136,8 +136,9 @@ The app has four screens, reached from the rail on the left.
         hand.
     *   Measure the latency before using tempo mode. See the section on tempo
         mode.
-    *   *Strictness* has three settings. The single thresholds behind them can
-        be changed under *Advanced*.
+    *   *Strictness* has four settings. *Game* is for playing along: a
+        chord counts although some of its strings do not sound. The single
+        thresholds behind them can be changed under *Advanced*.
     *   *Language* sets the language of the interface.
 1.  **Library**: choose a built-in exercise, or import scores under *My
     scores*: drop the files onto the box there, or press *Choose files*.
@@ -648,6 +649,18 @@ at all.
 *   An extra bass string is let pass when it is a note of the chord: the open
     A under a D chord, or the open low E under a C chord. Any other extra bass
     string still fails the chord, such as the low E under a D chord.
+*   At the strictness *Game*, a chord that fails the first of the three
+    checks may still pass: strings that do not sound are let off. It then
+    takes the lowest note of the chord, in whichever octave, and half of its
+    other notes. The other two checks hold as ever, and one is added: from a
+    third of a second after the strum, nothing may sound within a semitone
+    and a half of a note of the chord that no note of the chord explains.
+    That is a string on the wrong fret, or the third that makes D major of D
+    minor. It waits that long because a string that is stopped thuds, at
+    whatever pitch, and the thud has to be over before it can be told from a
+    wrong note. A chord that is whole passes as soon as at the other
+    strictnesses. Without its third, a chord is as much major as minor, and
+    passes for either.
 
 The thresholds can be changed under *Advanced* on the setup screen. The noise
 floor shown there is the quietest level since listening began. It should lie
@@ -759,6 +772,18 @@ at least 6 dB below the level gate, or room noise is taken for sound.
     judgement have only been tested on synthesized signals and a simulated
     microphone.
 *   Tempo mode resolves time to one analysis hop, about 11 ms.
+*   Lenient chords, at the strictness *Game*, were set on the 98 strums of
+    the chord recordings of one acoustic guitar. Of those, each of the 70
+    clean ones still passes as its own chord and no other, and the eight
+    whose only fault is a string that hardly sounds now pass. Of the twenty
+    others two pass: a G with an open first string that hardly shows, and an
+    A whose second string, left open, was ringing before the strum. The
+    margin is thin: the weakest wrong third stands at 0.07 of the loudest
+    partial and the strongest thud that is let off at 0.05, around a limit
+    of 0.06.
+*   A lenient chord is only told a third of a second after its strum, and a
+    strum in between starts the wait again. Chords with a missing string
+    that follow each other faster than that are not let off.
 *   Counting chord changes has no recordings yet of someone doing the drill.
     Telling two chords apart was checked on the 85 strums of the chord
     recordings, each against the seven other shapes: every clean strum was

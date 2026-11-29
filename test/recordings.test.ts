@@ -10,6 +10,7 @@ import { midiToName } from "../src/dsp/notes";
 import { WaitModeSession } from "../src/dsp/session";
 import { TempoSession, type TimedTarget } from "../src/dsp/tempo";
 import { DEFAULT_VERIFIER_OPTIONS, type Target } from "../src/dsp/verifier";
+import { judgingFor } from "../src/app/settings";
 import { later } from "./helpers";
 import { pitchesOf, SHAPES } from "./synth";
 import { readWav, type Recording } from "./wav";
@@ -31,6 +32,11 @@ interface Sound {
    * of, drowned by a louder string.
    */
   faint?: boolean;
+  /**
+   * For a chord that is not good: the shapes it passes for when judged
+   * leniently, which lets strings off that do not sound.
+   */
+  lenient?: string[];
 }
 
 interface Labelled {
@@ -49,6 +55,17 @@ const chord = (at: number, shape: string, good = true): Sound => ({
   at,
   pitches: pitchesOf(SHAPES[shape]),
   good,
+});
+
+/**
+ * A strum of a shape with a string that hardly sounds, and nothing else
+ * wrong. Where that string is the third of the chord, what is left is as
+ * much the chord `also`: D major without its first string is D minor without
+ * it.
+ */
+const lacking = (at: number, shape: string, ...also: string[]): Sound => ({
+  ...chord(at, shape, false),
+  lenient: [shape, ...also],
 });
 
 /** A strum of something that is none of the shapes. */
@@ -154,9 +171,9 @@ const CHORDS: Labelled[] = [
       chord(5.952, "Em"),
       chord(11.915, "G"),
       chord(20.288, "C"),
-      chord(26.805, "D", false),
-      chord(31.765, "D", false),
-      chord(43.936, "Am", false),
+      lacking(26.805, "D", "Dm"),
+      lacking(31.765, "D", "Dm"),
+      lacking(43.936, "Am", "A"),
       chord(52.235, "E"),
       chord(61.248, "A"),
       chord(68.768, "Dm"),
@@ -171,13 +188,13 @@ const CHORDS: Labelled[] = [
       chord(5.099, "Em"),
       chord(13.28, "G"),
       chord(21.323, "C"),
-      chord(28.896, "D", false),
+      lacking(28.896, "D", "Dm"),
       chord(49.877, "Am"),
       chord(59.179, "E"),
       chord(66.923, "A"),
-      chord(75.115, "Dm", false),
-      chord(81.739, "Dm", false),
-      chord(88.651, "Dm", false),
+      lacking(75.115, "Dm", "D"),
+      lacking(81.739, "Dm", "D"),
+      lacking(88.651, "Dm", "D"),
     ],
   },
   {
@@ -212,7 +229,8 @@ const CHORDS: Labelled[] = [
   {
     // At 61.7 s an F, at 86.1 s the D shape a fret too high. The C at 72.8 s
     // has the open second string, a B, in place of the C on its first fret.
-    // The G at 114.8 s lacks the sixth string and has the first string open.
+    // The G at 114.8 s lacks the sixth string and has the first string open,
+    // which hardly shows a third of a second on: judged leniently, it passes.
     name: "chord changes, second take",
     file: "chord-changes_20261127-231001",
     sounds: [
@@ -225,7 +243,7 @@ const CHORDS: Labelled[] = [
       other(86.12),
       chord(99.21, "D"),
       chord(102.49, "D"),
-      chord(114.75, "G", false),
+      lacking(114.75, "G"),
       chord(118.74, "G"),
       chord(124.37, "Em"),
       chord(130.94, "Am"),
@@ -245,7 +263,7 @@ const CHORDS: Labelled[] = [
       chord(11.2, "G", false),
       chord(25.16, "C"),
       chord(27.08, "C"),
-      chord(35.77, "D", false),
+      lacking(35.77, "D", "Dm"),
       chord(37.6, "D"),
       chord(38.63, "D"),
       chord(54.03, "G"),
@@ -258,8 +276,9 @@ const CHORDS: Labelled[] = [
     ],
   },
   {
-    // The A at 18.6 s hardly sounds its fifth and second strings; the one at
-    // 21.3 s has the second string a fret too high, a D. The A at 41.1 s is
+    // The A at 18.6 s hardly sounds its fifth and second strings, and has a
+    // partial next to a note of the chord that lasts; the one at 21.3 s has
+    // the second string a fret too high, a D. The A at 41.1 s is
     // left out: its fourth string dies away within a tenth of a second.
     name: "chords a finger apart, first take",
     file: "similar-chords_20261127-231254",
@@ -281,7 +300,9 @@ const CHORDS: Labelled[] = [
   },
   {
     // Before 44 s the fingers are on the wrong strings. At 66.1 and 68.4 s
-    // the fourth string is a fret too high in the A minor, an F.
+    // the fourth string is a fret too high in the A minor, an F. The strum
+    // at 34.7 s is an A without its third: the second string is open, and
+    // was ringing before, so that it is not taken for part of the strum.
     name: "chords a finger apart, second take",
     file: "similar-chords_20261127-231439",
     sounds: [
@@ -289,7 +310,7 @@ const CHORDS: Labelled[] = [
       other(28.5),
       other(30.09),
       other(31.32),
-      other(34.74),
+      { ...other(34.74), lenient: ["A"] },
       chord(44.51, "E"),
       chord(46.28, "Em"),
       chord(47.53, "E"),
@@ -338,12 +359,16 @@ function stepsOf({ file, steps }: Labelled): Target[] {
  * from `from` to `to`. The sessions hear the same audio in a single pass,
  * since analysing it is what takes the time.
  */
-function replay(file: string, exercises: Target[][], from = 0, to = Infinity): WaitModeSession[] {
+function replay(
+  file: string,
+  exercises: Target[][],
+  from = 0,
+  to = Infinity,
+  options = DEFAULT_VERIFIER_OPTIONS,
+): WaitModeSession[] {
   const { sampleRate, samples } = load(file);
   const analyzer = new Analyzer(sampleRate);
-  const sessions = exercises.map(
-    (targets) => new WaitModeSession(targets, DEFAULT_VERIFIER_OPTIONS),
-  );
+  const sessions = exercises.map((targets) => new WaitModeSession(targets, options));
   const hop = analyzer.hopSize;
   const first = Math.max(0, Math.round((from * sampleRate) / hop) * hop);
   const last = Math.min(samples.length, to * sampleRate);
@@ -472,6 +497,31 @@ withRecordings.each(CHORDS)("$name", ({ file, sounds }) => {
     );
     const played = shapes.filter((shape) => same(pitchesOf(SHAPES[shape]), sound.pitches));
     expect(accepted).toEqual(sound.good === false ? [] : played);
+  });
+});
+
+// Judged leniently, as for playing along: a string that does not sound is
+// let pass, a wrong note is not.
+withRecordings.each(CHORDS)("$name, judged leniently", ({ file, sounds }) => {
+  const shapes = Object.keys(SHAPES);
+  const { options } = judgingFor("game");
+
+  test.each(sounds)("the strum at $at s", { timeout: 60000 }, (sound) => {
+    const next = sounds[sounds.indexOf(sound) + 1]?.at ?? Infinity;
+    const sessions = replay(
+      file,
+      shapes.map((shape) => Array<Target>(4).fill({ pitches: pitchesOf(SHAPES[shape]) })),
+      sound.at - 2,
+      Math.min(sound.at + 0.9, next),
+      options,
+    );
+    const accepted = shapes.filter((_, i) =>
+      sessions[i].results.some((result) => result.acceptedAt > sound.at),
+    );
+    const played = shapes.filter((shape) => same(pitchesOf(SHAPES[shape]), sound.pitches));
+    // A good strum is still told from every other shape.
+    const expected = sound.good === false ? (sound.lenient ?? []) : played;
+    expect(accepted.sort()).toEqual([...expected].sort());
   });
 });
 

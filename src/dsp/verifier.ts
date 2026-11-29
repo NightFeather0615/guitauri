@@ -37,6 +37,12 @@ export interface VerifierOptions {
   stableFrames: number;
   /** Hops quieter than this level in dBFS never match or count as attacks. */
   gateDb: number;
+  /**
+   * Whether a chord passes although some of its strings do not sound. It
+   * then takes its lowest note, in whichever octave, and half of its other
+   * notes, and no string may sound a fret off.
+   */
+  lenientChords: boolean;
 }
 
 export const DEFAULT_VERIFIER_OPTIONS: VerifierOptions = {
@@ -51,6 +57,7 @@ export const DEFAULT_VERIFIER_OPTIONS: VerifierOptions = {
   settle: 0.12,
   stableFrames: 3,
   gateDb: -55,
+  lenientChords: false,
 };
 
 /** The notes expected at one step, as MIDI note numbers. */
@@ -82,6 +89,12 @@ const FOREIGN_FLOOR = 100;
  * before, or the hum of a pickup.
  */
 const FOREIGN_RISE = 1.3;
+
+/**
+ * How far from an expected note, in semitones, a partial that no expected
+ * note explains is taken for that note on the wrong fret.
+ */
+const MISPLACED_REACH = 1.5;
 
 /** Frequency in Hz of a MIDI note. */
 export function frequencyOf(pitch: number): number {
@@ -132,6 +145,12 @@ export interface CompiledTarget {
    * chord.
    */
   tolerated: number[];
+  /**
+   * The pitches by the note they are, whatever the octave, as indices into
+   * `pitches`: first those of the lowest note, then the others from the
+   * lowest up. This is what a chord judged leniently is asked for.
+   */
+  classes: number[][];
 }
 
 export function compileTarget(target: Target): CompiledTarget {
@@ -151,11 +170,18 @@ export function compileTarget(target: Target): CompiledTarget {
       }
     }
   }
+  const classes = new Map<number, number[]>();
+  pitches.forEach((pitch, i) => {
+    const members = classes.get(pitch % 12) ?? [];
+    members.push(i);
+    classes.set(pitch % 12, members);
+  });
   return {
     pitches,
     legato: target.legato ?? false,
     checkable,
     tolerated: [...tolerated].sort((a, b) => a - b),
+    classes: [...classes.values()],
   };
 }
 
@@ -222,6 +248,23 @@ export interface ChordEvidence {
    * the same G an octave lower.
    */
   foreign: number;
+  /**
+   * For each entry of the target's `classes`, the strength of the strongest
+   * fundamental among its pitches, measured like `strengths`. Null where
+   * none of them can be checked.
+   *
+   * The lowest note counts in any octave, also where a lower string of the
+   * same note would explain it: either way that note sounds. The others
+   * count only by pitches that can be checked, or the overtones of a lone
+   * bass string would pass for the notes above it.
+   */
+  classStrengths: (number | null)[];
+  /**
+   * Like `foreign`, but only of partials next to an expected note: what a
+   * string sounds with the finger a fret off, or the third that makes the
+   * chord minor where it should be major.
+   */
+  misplaced: number;
 }
 
 /** The spectral peaks of an earlier hop. */
@@ -258,6 +301,7 @@ export function chordEvidence(
   let total = 0;
   let unexplained = 0;
   let foreign = 0;
+  let misplaced = 0;
   for (let i = 0; i < peaks.frequencies.length; i++) {
     const frequency = peaks.frequencies[i];
     const amplitude = peaks.amplitudes[i];
@@ -282,10 +326,18 @@ export function chordEvidence(
       unexplained += amplitude;
       if (
         frequency >= FOREIGN_FLOOR &&
-        amplitude > foreign &&
+        amplitude > Math.min(foreign, misplaced) &&
         amplitude >= FOREIGN_RISE * levelBefore(before, frequency, peaks.binHz)
       ) {
-        foreign = amplitude;
+        foreign = Math.max(foreign, amplitude);
+        if (
+          fundamentals.some(
+            (fundamental) =>
+              Math.abs(12 * Math.log2(frequency / fundamental)) <= MISPLACED_REACH,
+          )
+        ) {
+          misplaced = Math.max(misplaced, amplitude);
+        }
       }
     }
   }
@@ -295,7 +347,60 @@ export function chordEvidence(
     ),
     unexplained: total > 0 ? unexplained / total : 1,
     foreign: strongest > 0 ? foreign / strongest : 0,
+    misplaced: strongest > 0 ? misplaced / strongest : 0,
+    classStrengths: target.classes.map((members, n) => {
+      const counted = n === 0 ? members : members.filter((i) => target.checkable[i]);
+      if (counted.length === 0) {
+        return null;
+      }
+      const loudest = Math.max(...counted.map((i) => found[i]));
+      return strongest > 0 ? loudest / strongest : 0;
+    }),
   };
+}
+
+/**
+ * Whether enough of a chord sounds for one judged leniently: its lowest
+ * note, and half of its other notes that can be checked.
+ */
+function soundsInPart(evidence: ChordEvidence, least: number): boolean {
+  const [bass, ...others] = evidence.classStrengths;
+  const known = others.filter((strength) => strength !== null);
+  const there = known.filter((strength) => strength >= least).length;
+  return bass !== null && bass >= least && there >= Math.ceil(known.length / 2);
+}
+
+/**
+ * Tells whether the evidence shows the chord it was gathered for.
+ *
+ * `misplacedSince` is for a chord judged leniently: the strongest
+ * `misplaced` partial since the strum had {@link LENIENT_SETTLE} to die
+ * down, or null before that. Where a string is let off for not sounding, it
+ * must not get away with sounding the wrong fret, or D major would pass for
+ * D minor. So nothing next to a note of the chord may be as loud as a note
+ * of the chord has to be.
+ */
+export function chordPasses(
+  evidence: ChordEvidence,
+  options: VerifierOptions,
+  misplacedSince: number | null = null,
+): boolean {
+  if (
+    evidence.unexplained > options.chordMaxUnexplained ||
+    evidence.foreign > options.chordMaxForeign
+  ) {
+    return false;
+  }
+  const least = options.chordMinEvidence;
+  if (evidence.strengths.every((strength) => strength === null || strength >= least)) {
+    return true;
+  }
+  return (
+    options.lenientChords &&
+    misplacedSince !== null &&
+    misplacedSince < least &&
+    soundsInPart(evidence, least)
+  );
 }
 
 /**
@@ -315,14 +420,7 @@ export function frameMatches(
     return false;
   }
   if (target.pitches.length > 1) {
-    const evidence = chordEvidence(frame.peaks, target, reference, before);
-    return (
-      evidence.unexplained <= options.chordMaxUnexplained &&
-      evidence.foreign <= options.chordMaxForeign &&
-      evidence.strengths.every(
-        (strength) => strength === null || strength >= options.chordMinEvidence,
-      )
-    );
+    return chordPasses(chordEvidence(frame.peaks, target, reference, before), options);
   }
   const pitch = frame.pitch;
   return (
@@ -366,6 +464,14 @@ const ATTACK_WINDOW = 0.6;
  * the strum settled, not against the loudest one left.
  */
 export const CHORD_WINDOW = 0.5;
+
+/**
+ * Time in seconds after a strum from which a chord may pass leniently. A
+ * string that is stopped thuds, at whatever pitch, and by now that is over;
+ * a string on the wrong fret still sounds. On the recordings the first is
+ * gone 0.3 s after the strum.
+ */
+export const LENIENT_SETTLE = 0.34;
 
 /** Harmonics of a note that are looked for in the spectrum. */
 const COMB_HARMONICS = 6;
@@ -587,6 +693,11 @@ export class StepVerifier {
    * part of a strum only if it grew from there.
    */
   chordBefore: PeakSnapshot | null = null;
+  /**
+   * The strongest misplaced partial since {@link LENIENT_SETTLE} after the
+   * latest attack, measured as the notes of the chord are, or null before.
+   */
+  chordMisplaced: number | null = null;
 
   constructor(
     readonly options: VerifierOptions,
@@ -609,6 +720,7 @@ export class StepVerifier {
     this.onsets = 0;
     this.lastOnsetTime = null;
     this.chordReference = 0;
+    this.chordMisplaced = null;
     this.noteEvidence = null;
     this.matchedBy = null;
     this.history = [];
@@ -677,6 +789,7 @@ export class StepVerifier {
       this.onsets++;
       this.lastOnsetTime = frame.time;
       this.chordReference = 0;
+      this.chordMisplaced = null;
       this.lastEvent = frame.time;
       // What rang before the attack proves nothing about what was plucked.
       this.matchRun = 0;
@@ -694,12 +807,19 @@ export class StepVerifier {
       if (sinceOnset >= o.settle && sinceOnset !== Infinity) {
         this.chordReference = Math.max(this.chordReference, strongest);
       }
-      if (
-        sinceOnset >= o.settle &&
-        sinceOnset <= CHORD_WINDOW &&
-        frameMatches(frame, target, o, this.chordReference, this.chordBefore)
-      ) {
-        kind = "chord";
+      if (sinceOnset >= o.settle && sinceOnset <= CHORD_WINDOW && audible) {
+        const evidence = chordEvidence(
+          frame.peaks,
+          target,
+          this.chordReference,
+          this.chordBefore,
+        );
+        if (sinceOnset >= LENIENT_SETTLE) {
+          this.chordMisplaced = Math.max(this.chordMisplaced ?? 0, evidence.misplaced);
+        }
+        if (chordPasses(evidence, o, this.chordMisplaced)) {
+          kind = "chord";
+        }
       }
     } else {
       const attacked = this.baseline !== null && sinceOnset <= ATTACK_WINDOW;

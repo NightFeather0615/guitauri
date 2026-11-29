@@ -5,14 +5,15 @@ import {
   StepVerifier,
   type Target,
 } from "../src/dsp/verifier";
+import { judgingFor } from "../src/app/settings";
 import { analyze, CONDITIONS } from "./helpers";
 import { pitchesOf, SHAPES, strum, synthesize, type SynthNote } from "./synth";
 
 const target = (name: string): Target => ({ pitches: pitchesOf(SHAPES[name]) });
 
 /** Whether a verifier waiting for `target` ever accepts `signal`. */
-function accepts(signal: Float32Array, target: Target): boolean {
-  const verifier = new StepVerifier(DEFAULT_VERIFIER_OPTIONS);
+function accepts(signal: Float32Array, target: Target, options = DEFAULT_VERIFIER_OPTIONS): boolean {
+  const verifier = new StepVerifier(options);
   verifier.setTarget(target);
   let accepted = false;
   analyze(signal, (frame) => {
@@ -25,9 +26,13 @@ function accepts(signal: Float32Array, target: Target): boolean {
  * Those of the named shapes that a verifier waiting for them ever accepts
  * `signal` as. The signal is analyzed once for all of them.
  */
-function acceptedAmong(signal: Float32Array, names: string[]): string[] {
+function acceptedAmong(
+  signal: Float32Array,
+  names: string[],
+  options = DEFAULT_VERIFIER_OPTIONS,
+): string[] {
   const listening = names.map((name) => {
-    const verifier = new StepVerifier(DEFAULT_VERIFIER_OPTIONS);
+    const verifier = new StepVerifier(options);
     verifier.setTarget(target(name));
     return { name, verifier, accepted: false };
   });
@@ -124,6 +129,64 @@ describe.each(CONDITIONS)("chords, $name", ({ noise, highPass }) => {
       highPass,
     });
     expect(run(signal, [target("Em"), target("Em")]).done).toBe(true);
+  });
+});
+
+// As for playing along: strings that do not sound are let off, wrong notes
+// are not.
+describe.each(CONDITIONS)("chords judged leniently, $name", ({ noise, highPass }) => {
+  const names = Object.keys(SHAPES);
+  const { options } = judgingFor("game");
+  const strummed = (shape: readonly (number | null)[]) =>
+    synthesize(strum(shape, 0.1), { duration: 1.2, noise, highPass });
+
+  test.each(names)("played %s is accepted only as itself", (played) => {
+    expect(acceptedAmong(strummed(SHAPES[played]), names, options)).toEqual([played]);
+  });
+
+  test("a chord passes without one of its strings", () => {
+    // G major without the open fourth string, its only D.
+    const muted = strummed([43, 47, null, 55, 59, 67]);
+    expect(accepts(muted, target("G"))).toBe(false);
+    expect(acceptedAmong(muted, names, options)).toEqual(["G"]);
+    // C major from the fourth string up, without its lowest note.
+    expect(acceptedAmong(strummed([null, null, 52, 55, 60, 64]), names, options)).toEqual(["C"]);
+  });
+
+  test("without its third, a chord is as much major as minor", () => {
+    // The D shapes without the first string.
+    const bare = strummed([null, null, 50, 57, 62, null]);
+    expect(acceptedAmong(bare, names, options)).toEqual(["D", "Dm"]);
+  });
+
+  test("a string a fret off is still a mistake", () => {
+    // C major with the third string fretted at 1, a G sharp for the G.
+    expect(accepts(strummed([null, 48, 52, 56, 60, 64]), target("C"), options)).toBe(false);
+    // C major with the second string left open, a B for the C.
+    expect(accepts(strummed([null, 48, 52, 55, 59, 64]), target("C"), options)).toBe(false);
+    // A minor with the fourth string a fret too high, an F for the E.
+    expect(accepts(strummed([null, 45, 53, 57, 60, 64]), target("Am"), options)).toBe(false);
+  });
+
+  test("a wrong note far from the right one is still a mistake", () => {
+    // G major with the first string left open, an E for the G.
+    expect(accepts(strummed([43, 47, 50, 55, 59, 64]), target("G"), options)).toBe(false);
+  });
+
+  test("the lowest string alone is not the chord", () => {
+    for (const name of ["Em", "G", "E"]) {
+      const lone = synthesize([{ midi: pitchesOf(SHAPES[name])[0], start: 0.1, amplitude: 0.3 }], {
+        duration: 1.2,
+        noise,
+        highPass,
+      });
+      expect(accepts(lone, target(name), options)).toBe(false);
+    }
+  });
+
+  test("the two lowest strings alone are not the chord", () => {
+    // Half of the other notes are asked for: of G major, the B or the D.
+    expect(accepts(strummed([43, null, null, 55, null, 67]), target("G"), options)).toBe(false);
   });
 });
 

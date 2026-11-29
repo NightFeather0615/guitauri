@@ -2,7 +2,7 @@ import { DEFAULT_VERIFIER_OPTIONS, type VerifierOptions } from "../dsp/verifier"
 import type { Language } from "./i18n";
 
 /** How forgiving the judging is. */
-export type Strictness = "loose" | "standard" | "strict";
+export type Strictness = "game" | "loose" | "standard" | "strict";
 
 /** What the user has set up; kept between visits. */
 export interface Settings {
@@ -36,6 +36,12 @@ export interface Judging {
 }
 
 const PRESETS: Record<Strictness, { options: Partial<VerifierOptions>; tolerance: number }> = {
+  // For playing along: as loose, and a chord passes although some of its
+  // strings do not sound. A wrong note in it is still a wrong note.
+  game: {
+    options: { toleranceCents: 60, chordMinEvidence: 0.06, chordMaxForeign: 0.12, lenientChords: true },
+    tolerance: 0.2,
+  },
   // Looser on pitch and on strings that hardly sound; still short of where a
   // wrong note in a chord would pass.
   loose: {

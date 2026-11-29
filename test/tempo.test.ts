@@ -2,6 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { type TimedResult, type TimedTarget, TempoSession } from "../src/dsp/tempo";
 import { DEFAULT_VERIFIER_OPTIONS } from "../src/dsp/verifier";
+import { judgingFor } from "../src/app/settings";
 import { CLICK_SECONDS, CLICKS, measureLatency } from "../src/metronome";
 import { analyze, CONDITIONS } from "./helpers";
 import { pitchesOf, SHAPES, strum, synthesize, type SynthNote } from "./synth";
@@ -17,11 +18,12 @@ function run(
   steps: TimedTarget[],
   duration: number,
   condition: { noise: number; highPass: number | undefined } = CONDITIONS[0],
+  options = DEFAULT_VERIFIER_OPTIONS,
 ): TimedResult[] {
   const signal = synthesize(notes, { duration, ...condition });
   const session = new TempoSession(
     steps.map((step) => ({ ...step, time: step.time + DETECTION })),
-    DEFAULT_VERIFIER_OPTIONS,
+    options,
   );
   analyze(signal, (frame) => {
     session.push(frame);
@@ -118,6 +120,26 @@ describe.each(CONDITIONS)("tempo mode, $name", (condition) => {
     expect(results.map((r) => r.hit)).toEqual([true, true, true, false]);
     expect(Math.abs((results[2].error ?? 1) - 0.1)).toBeLessThan(0.025);
     expect(results[3].heard).toBe(true);
+  });
+
+  test("judged leniently, a chord without a string is a hit at the time of its strum", () => {
+    const game = judgingFor("game").options;
+    const once = (name: string, shape: readonly (number | null)[], at: number, options = game) =>
+      run(strum(shape, at), [{ pitches: pitchesOf(SHAPES[name]), time: 1 }], 2.5, condition, options)[0];
+    // G major without its fourth string, 0.1 s late.
+    const muted = [43, 47, null, 55, 59, 67];
+    expect(once("G", muted, 1.1, DEFAULT_VERIFIER_OPTIONS).hit).toBe(false);
+    const late = once("G", muted, 1.1);
+    expect(late.hit).toBe(true);
+    // Told later than a whole chord is, but timed by when it was strummed.
+    expect(Math.abs((late.error ?? 1) - 0.1)).toBeLessThan(0.025);
+    // D major without its first string, on the beat.
+    const bare = once("D", [null, null, 50, 57, 62, null], 1);
+    expect(bare.hit).toBe(true);
+    expect(Math.abs(bare.error ?? 1)).toBeLessThan(0.025);
+    // D minor for D major is a wrong note, and heard as one.
+    const minor = once("D", SHAPES.Dm, 1);
+    expect([minor.hit, minor.heard]).toEqual([false, true]);
   });
 
   test("silence misses everything, without waiting long", () => {
