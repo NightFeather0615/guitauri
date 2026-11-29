@@ -1,12 +1,13 @@
 import { useEffect, useRef } from "preact/hooks";
 import { laneNotes, laneStrings, type LaneNote } from "../../lane";
-import { planPass, type PassPlan } from "../../plan";
+import { planPass, type PassPlan, stepsFor } from "../../plan";
 import {
   bars,
   currentStep,
   type Outcome,
   outcomes,
   passBpm,
+  passDetail,
   passPlan,
   passSeconds,
   recording,
@@ -137,7 +138,7 @@ function draw(
   for (const note of model.notes) {
     const from = xOf(note.time);
     const to = xOf(note.time + note.length) - 8;
-    if (to < -20 || from > width + 20 || to - from < 14) {
+    if (note.step < 0 || to < -20 || from > width + 20 || to - from < 14) {
       continue;
     }
     const kind = kindOf(note);
@@ -153,6 +154,18 @@ function draw(
       continue;
     }
     const y = yOf(note.string);
+    if (note.step < 0) {
+      // Left out of this pass: there, but faint, and not judged.
+      chip(context, x, y, wide, tall);
+      context.fillStyle = colours.surface;
+      context.fill();
+      context.lineWidth = 1;
+      context.strokeStyle = colours.line;
+      context.stroke();
+      context.fillStyle = colours.rule;
+      context.fillText(note.label, x, y + 1);
+      continue;
+    }
     const kind = kindOf(note);
     chip(context, x, y, wide, tall);
     context.fillStyle =
@@ -220,15 +233,18 @@ export function Lane() {
       const all = steps.peek();
       const timing = bars.peek();
       // While a pass goes, it is the pass that is shown; otherwise what the next one would be.
-      const bpm = going !== null ? going.bpm : placed !== null && recorded ? placed.bpm : (scoreTempo() * set.speed) / 100;
-      const from = [going, all, timing, set.from, set.to, bpm];
+      const bpm = going !== null ? going.bpm : ((placed !== null && recorded ? placed.bpm : scoreTempo()) * set.speed) / 100;
+      const detail = going !== null ? passDetail.peek() : set.detail;
+      const from = [going, all, timing, set.from, set.to, bpm, detail];
       if (from.some((value, i) => value !== madeFrom[i])) {
         madeFrom = from;
-        const plan = going ?? planPass(all, timing, set.from, set.to, bpm);
+        const asked = stepsFor(all, timing, set.from, set.to, detail);
+        const plan = going ?? planPass(asked, timing, set.from, set.to, bpm);
         const twoBars = 2 * plan.countIn;
+        const left = asked === all ? [] : all.filter((step) => step.bar >= set.from && step.bar <= set.to && !asked.includes(step));
         model = {
           plan,
-          notes: laneNotes(all, plan, bpm),
+          notes: laneNotes(asked, plan, bpm, left, timing[set.from]?.tick ?? 0),
           strings: laneStrings(all),
           ahead: Math.max(AHEAD[0], Math.min(AHEAD[1], twoBars)),
           firstBar: set.from + 1,

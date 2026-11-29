@@ -14,6 +14,11 @@ export interface PassRecord {
   errors: number[];
   /** The most steps hit in a row. Passes recorded before this was kept have none. */
   streak?: number;
+  /**
+   * How many of the notes were asked for, where it was not all of them: only
+   * those on the beats, or on the half beats.
+   */
+  detail?: "beat" | "half";
 }
 
 /** What every record of practice holds, whatever was practised. */
@@ -152,12 +157,15 @@ export function weekMinutes(records: readonly PracticeRecord[], now: number): nu
 
 const passed = (pass: PassRecord) => pass.steps > 0 && pass.hits / pass.steps >= PASS_SHARE;
 
-/** The highest speed at which a pass of the piece went well, or null. */
+/**
+ * The highest speed at which a pass of the piece went well, or null. A pass
+ * that left notes out does not count: it was not the piece yet.
+ */
 export function bestSpeed(records: readonly PracticeRecord[], source: string): number | null {
   const speeds = records
     .filter(isSession)
     .filter((record) => record.source === source)
-    .flatMap((record) => record.passes.filter(passed).map((pass) => pass.speed));
+    .flatMap((record) => record.passes.filter((pass) => passed(pass) && pass.detail === undefined).map((pass) => pass.speed));
   return speeds.length === 0 ? null : Math.max(...speeds);
 }
 

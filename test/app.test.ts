@@ -223,6 +223,14 @@ describe("history", () => {
     expect(bestSpeed(records, "open-strings")).toBeNull();
   });
 
+  test("a pass that left notes out is no speed reached", () => {
+    const thinned = [
+      ...records,
+      session("c-major-scale", 28, 9, [{ ...pass(100, 16), detail: "beat" }, { ...pass(90, 16), detail: "half" }, pass(80, 16)]),
+    ];
+    expect(bestSpeed(thinned, "c-major-scale")).toBe(80);
+  });
+
   test("weak bars are those that are often missed", () => {
     const withBars = [
       session("c-major-scale", 27, 5, [

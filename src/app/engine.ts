@@ -27,7 +27,16 @@ import { type TimedResult, TempoSession } from "../dsp/tempo";
 import { Tuner, type TunerReading, TuningCheck } from "../dsp/tuner";
 import type { MatchKind } from "../dsp/verifier";
 import { type ClickKind, beatKind, measureLatency, Metronome, playClick } from "../metronome";
-import { DEFAULT_SPEED_RULE, nextSpeed, type PassPlan, planPass, summarize } from "../plan";
+import {
+  DEFAULT_SPEED_RULE,
+  type Detail,
+  nextSpeed,
+  nextStage,
+  type PassPlan,
+  planPass,
+  stepsFor,
+  summarize,
+} from "../plan";
 import { streaks } from "../lane";
 import { type BarInfo, barsOf, extractSteps, type Step, TICKS_PER_QUARTER, writtenNotes } from "../score";
 import { download } from "./download";
@@ -299,6 +308,11 @@ export interface PracticeConfig {
    * its tracks. Full speed is then the tempo of the recording.
    */
   recording: boolean;
+  /**
+   * How many of the notes are asked for. In a loop that moves on by itself,
+   * a pass that went well brings more of them, before it brings more speed.
+   */
+  detail: Detail;
 }
 
 /** How one step went. */
@@ -325,6 +339,8 @@ export const countIn = signal<number | null>(null);
 /** Tempo mode: the pass that is going, counted from one, and its speed. */
 export const passNumber = signal(0);
 export const passSpeed = signal(100);
+/** Tempo mode: how many of the notes the pass that is going asks for. */
+export const passDetail = signal<Detail>("all");
 export const passBpm = signal(0);
 /** Tempo mode: the passes of this session that were played to the end. */
 export const passes = signal<PassRecord[]>([]);
@@ -362,6 +378,9 @@ const MAX_TAKE_SECONDS = 600;
 /** One time through the chosen bars in tempo mode. */
 interface Pass {
   speed: number;
+  detail: Detail;
+  /** Every step of the track that the pass may ask for, as the plan counts them. */
+  steps: readonly Step[];
   plan: PassPlan;
   /** Time on the context's clock at which the first bar begins. */
   downbeat: number;
@@ -542,7 +561,9 @@ export async function startPractice(requested: PracticeConfig): Promise<boolean>
   endTimed();
   endStrum();
   endTuning();
-  const inRange = steps.value.filter((step) => step.bar >= wanted.from && step.bar <= wanted.to);
+  const inRange = stepsFor(steps.value, bars.value, wanted.from, wanted.to, wanted.detail).filter(
+    (step) => step.bar >= wanted.from && step.bar <= wanted.to,
+  );
   if (inRange.length === 0) {
     pieceError.value = { key: "piece.noNotes" };
     return false;
@@ -603,7 +624,7 @@ export async function startPractice(requested: PracticeConfig): Promise<boolean>
     countIn.value = null;
   });
   if (wanted.mode === "tempo") {
-    beginPass(wanted.speed, capture.context.currentTime + 0.4);
+    beginPass(wanted.speed, wanted.detail, capture.context.currentTime + 0.4);
   } else {
     waitSession = new WaitModeSession(inRange, judging.options);
     batch(() => {
@@ -618,12 +639,13 @@ export async function startPractice(requested: PracticeConfig): Promise<boolean>
  * Starts a pass whose count-in begins at `start` on the context's clock.
  * The count-in always clicks; the bars themselves only if asked for.
  */
-function beginPass(speed: number, start: number): void {
+function beginPass(speed: number, detail: Detail, start: number): void {
   if (capture === null || clockOffset === null || config === null) {
     return;
   }
   const context = capture.context;
-  const plan = planPass(steps.value, bars.value, config.from, config.to, tempoOf(config, speed));
+  const asked = stepsFor(steps.value, bars.value, config.from, config.to, detail);
+  const plan = planPass(asked, bars.value, config.from, config.to, tempoOf(config, speed));
   const downbeat = start + plan.countIn;
   const latency = latencySeconds();
   judging = currentJudging();
@@ -660,13 +682,15 @@ function beginPass(speed: number, start: number): void {
   }
   pass = {
     speed,
+    detail,
+    steps: asked,
     plan,
     downbeat,
     expected,
     session: new TempoSession(
       plan.steps.map((step, i) => ({
-        pitches: steps.value[step.index].pitches,
-        legato: steps.value[step.index].legato,
+        pitches: asked[step.index].pitches,
+        legato: asked[step.index].legato,
         time: expected[i],
       })),
       judging.options,
@@ -680,9 +704,12 @@ function beginPass(speed: number, start: number): void {
   };
   batch(() => {
     passPlan.value = plan;
+    // A pass may ask for more of the notes than the one before did.
+    rangeSteps.value = plan.steps.map((step) => asked[step.index]);
     outcomes.value = plan.steps.map(() => null);
     passNumber.value = finishedPasses.length + 1;
     passSpeed.value = speed;
+    passDetail.value = detail;
     passBpm.value = Math.round(plan.bpm);
     currentStep.value = 0;
     phase.value = "countIn";
@@ -696,7 +723,7 @@ function recordPass(done: Pass): PassRecord {
   const summary = summarize(results);
   const perBar = new Map<number, [hits: number, steps: number]>();
   done.plan.steps.forEach((step, i) => {
-    const bar = steps.value[step.index].bar + 1;
+    const bar = done.steps[step.index].bar + 1;
     const entry = perBar.get(bar) ?? [0, 0];
     entry[0] += results[i]?.hit ? 1 : 0;
     entry[1]++;
@@ -714,6 +741,7 @@ function recordPass(done: Pass): PassRecord {
       result?.hit && result.error !== null ? [Math.round(result.error * 1000)] : [],
     ),
     streak: streaks(results.map((result) => (result === null ? null : { kind: result.hit ? "hit" : "miss" }))).best,
+    ...(done.detail === "all" ? {} : { detail: done.detail }),
   };
 }
 
@@ -742,9 +770,9 @@ function finishPass(done: Pass): void {
     finishSession();
     return;
   }
-  const speed = config.autoSpeed
-    ? nextSpeed(done.speed, summarize(done.session.results), DEFAULT_SPEED_RULE)
-    : done.speed;
+  const { speed, detail } = config.autoSpeed
+    ? nextStage(done.detail, done.speed, summarize(done.session.results), DEFAULT_SPEED_RULE)
+    : done;
   const proceed = () => {
     if (!running || pass !== done || capture === null) {
       return;
@@ -759,7 +787,7 @@ function finishPass(done: Pass): void {
     nextPassTimer = window.setTimeout(
       () => {
         if (running && pass === done) {
-          beginPass(speed, start);
+          beginPass(speed, detail, start);
         }
       },
       Math.max(0, (start - context.currentTime - 0.1) * 1000),
@@ -2281,6 +2309,8 @@ function buildReport(recorded: Take, note: string) {
           : null,
       passes: all.map((one) => ({
         speedPercent: one.speed,
+        // Which of the notes were asked for: those on the beats, on the half beats, or all.
+        detail: one.detail,
         bpm: round(one.plan.bpm, 2),
         latencySeconds: round(one.latency, 3),
         toleranceSeconds: one.tolerance,

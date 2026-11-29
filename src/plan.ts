@@ -76,6 +76,45 @@ export function planPass(
   return plan;
 }
 
+/**
+ * How many of the notes of a piece are asked for: only those on the beats,
+ * those on the half beats as well, or all of them.
+ */
+export type Detail = "beat" | "half" | "all";
+
+/** From the fewest notes to all of them. */
+export const DETAILS: readonly Detail[] = ["beat", "half", "all"];
+
+/**
+ * The steps that are asked for at `detail`, of all the steps of a track,
+ * when bars `from` to `to` are played. In a bar of six, nine or twelve
+ * beats, the beats that count are every third, and the half beats those
+ * between. If the bars would be left with nothing to play, all of their
+ * steps are asked for after all.
+ */
+export function stepsFor<T extends { tick: number; bar: number }>(
+  steps: readonly T[],
+  bars: readonly BarInfo[],
+  from: number,
+  to: number,
+  detail: Detail,
+): readonly T[] {
+  if (detail === "all") {
+    return steps;
+  }
+  const kept = steps.filter((step) => {
+    const bar = bars[step.bar];
+    if (bar === undefined) {
+      return true;
+    }
+    const compound = bar.beats > 3 && bar.beats % 3 === 0;
+    const beat = bar.beatTicks * (compound ? 3 : 1);
+    const grid = detail === "beat" ? beat : compound ? bar.beatTicks : beat / 2;
+    return (step.tick - bar.tick) % grid === 0;
+  });
+  return kept.some((step) => step.bar >= from && step.bar <= to) ? kept : steps;
+}
+
 /** How a pass went. */
 export interface PassSummary {
   steps: number;
@@ -122,4 +161,22 @@ export function nextSpeed(speed: number, summary: PassSummary, rule: SpeedRule):
   }
   // A speed already past the ceiling is left alone.
   return Math.max(speed, Math.min(rule.ceiling, speed + rule.step));
+}
+
+/**
+ * What the pass after one that went as `summary` says is like: after a pass
+ * that went well, first more of the notes, and once they are all there,
+ * more speed.
+ */
+export function nextStage(
+  detail: Detail,
+  speed: number,
+  summary: PassSummary,
+  rule: SpeedRule,
+): { detail: Detail; speed: number } {
+  const well = summary.steps > 0 && summary.hits / summary.steps >= rule.passShare;
+  if (well && detail !== "all") {
+    return { detail: DETAILS[DETAILS.indexOf(detail) + 1], speed };
+  }
+  return { detail, speed: nextSpeed(speed, summary, rule) };
 }

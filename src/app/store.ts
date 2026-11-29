@@ -1,6 +1,7 @@
 /** What the screens share among themselves: where the app is, and what to practise how. */
 import { batch, signal } from "@preact/signals";
 import { findChord } from "../chords";
+import type { Detail } from "../plan";
 import {
   bars,
   endChanges,
@@ -115,6 +116,8 @@ export interface Choice {
   guide: boolean;
   /** Tempo mode: whether the recording of the piece plays along instead. */
   recording: boolean;
+  /** How many of the notes are asked for. */
+  detail: Detail;
 }
 
 export const choice = signal<Choice>({
@@ -128,6 +131,7 @@ export const choice = signal<Choice>({
   backing: false,
   guide: false,
   recording: false,
+  detail: "all",
 });
 
 export function choose(patch: Partial<Choice>): void {

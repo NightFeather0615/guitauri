@@ -16,6 +16,7 @@ import {
   mode,
   outcomes,
   passBpm,
+  passDetail,
   passes,
   passNumber,
   passSpeed,
@@ -43,6 +44,7 @@ import { type ChordCheck, chordCheckId, fingeringText, readChordCheck, readProgr
 import { nameOf } from "../library";
 import { choice, choose, hrefTo, practise } from "../store";
 import { streaks } from "../../lane";
+import { type Detail, DETAILS, stepsFor } from "../../plan";
 import { ChordDiagram } from "./ChordDiagram";
 import { InputChip } from "./InputChip";
 import { Lane } from "./Lane";
@@ -228,6 +230,7 @@ function Transport() {
       backing: set.backing,
       guide: set.guide,
       recording: recorded,
+      detail: set.detail,
     });
   const preparing = preparingBacking.value;
 
@@ -316,6 +319,22 @@ function Transport() {
         </label>
       </div>
 
+      <label class="field" title={t("practice.detailTitle")}>
+        {t("practice.detail")}
+        <select
+          id="detail"
+          value={running && set.mode === "tempo" ? passDetail.value : set.detail}
+          disabled={running}
+          onChange={(event) => choose({ detail: event.currentTarget.value as Detail })}
+        >
+          {DETAILS.map((detail) => (
+            <option key={detail} value={detail}>
+              {t(`practice.detail.${detail}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+
       {set.mode === "tempo" && (
         <div class="row" style={{ gap: "8px" }}>
           <button type="button" id="loop" class="button" aria-pressed={set.loop} disabled={running} onClick={() => choose({ loop: !set.loop })}>
@@ -325,6 +344,7 @@ function Transport() {
             type="button"
             id="auto-speed"
             class="button"
+            title={t("practice.autoSpeedTitle")}
             aria-pressed={set.loop && set.autoSpeed}
             disabled={running || !set.loop}
             onClick={() => choose({ autoSpeed: !set.autoSpeed })}
@@ -507,7 +527,9 @@ function Hud() {
   const set = choice.value;
   const running = phase.value === "countIn" || phase.value === "playing";
   const tempo = (running ? mode.value : set.mode) === "tempo";
-  const list = running ? rangeSteps.value : steps.value.filter((step) => step.bar >= set.from && step.bar <= set.to);
+  const list = running
+    ? rangeSteps.value
+    : stepsFor(steps.value, bars.value, set.from, set.to, set.detail).filter((step) => step.bar >= set.from && step.bar <= set.to);
   const index = running ? currentStep.value : 0;
   const step = list[index];
   const next = list[index + 1];

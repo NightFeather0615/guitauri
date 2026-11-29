@@ -12,7 +12,10 @@ const STANDARD = [64, 59, 55, 50, 45, 40];
 
 /** One note as it scrolls by. */
 export interface LaneNote {
-  /** Which step of the pass it belongs to, counted from zero. */
+  /**
+   * Which step of the pass it belongs to, counted from zero; -1 for a note
+   * that the pass leaves out, which is shown but not asked for.
+   */
   step: number;
   /** Seconds from the first bar of the pass at which it is due, and how long it sounds. */
   time: number;
@@ -46,25 +49,37 @@ export function laneStrings(steps: readonly Step[]): number {
 }
 
 /**
- * The notes of a pass, in the order they are due. `steps` is every step of
- * the track, as the plan counts them, and `bpm` the tempo of the pass.
+ * The notes of a pass, in the order they are due. `steps` is every step
+ * that the pass may ask for, as the plan counts them, and `bpm` its tempo.
+ *
+ * `left` are steps of the same bars that the pass leaves out, if it asks
+ * for fewer than all. They come first, to be drawn beneath the others, and
+ * `first` is the tick at which the first bar of the pass begins.
  */
-export function laneNotes(steps: readonly Step[], plan: PassPlan, bpm: number): LaneNote[] {
+export function laneNotes(
+  steps: readonly Step[],
+  plan: PassPlan,
+  bpm: number,
+  left: readonly Step[] = [],
+  first = 0,
+): LaneNote[] {
   const seconds = 60 / (bpm * TICKS_PER_QUARTER);
-  return plan.steps.flatMap(({ index, offset }, at) => {
-    const step = steps[index];
-    return step.notes.map((note) => {
+  const notes = (step: Step, at: number, time: number): LaneNote[] =>
+    step.notes.map((note) => {
       const written = note.string > 0;
       return {
         step: at,
-        time: offset,
+        time,
         length: step.ticks * seconds,
         string: written ? note.string : fingerOn(note.pitch).string,
         label: written ? String(note.fret) : midiToName(note.pitch),
         legato: step.legato,
       };
     });
-  });
+  return [
+    ...left.flatMap((step) => notes(step, -1, (step.tick - first) * seconds)),
+    ...plan.steps.flatMap(({ index, offset }, at) => notes(steps[index], at, offset)),
+  ];
 }
 
 /**

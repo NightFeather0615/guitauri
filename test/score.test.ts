@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { WaitModeSession } from "../src/dsp/session";
 import { compileTarget, DEFAULT_VERIFIER_OPTIONS } from "../src/dsp/verifier";
 import { EXERCISES } from "../src/exercises";
-import { DEFAULT_SPEED_RULE, nextSpeed, planPass, summarize } from "../src/plan";
+import { DEFAULT_SPEED_RULE, nextSpeed, nextStage, planPass, stepsFor, summarize } from "../src/plan";
 import { barsOf, extractSteps } from "../src/score";
 import { analyze, CONDITIONS } from "./helpers";
 import { pitchesOf, SHAPES, synthesize } from "./synth";
@@ -176,6 +176,48 @@ describe("timing", () => {
     // Two groups of three to the bar, in the count-in as in the bar.
     expect(plan.clicks.map((click) => click.kind[0]).join("")).toBe("abbgbbabbgbb");
     expect(plan.steps.map((step) => step.offset)).toEqual([0, 0.5, 1, 1.5, 2, 2.5]);
+  });
+
+  test("fewer notes can be asked for: those on the beats, or on the half beats", () => {
+    // Sixteenths, then eighths, then a note off the beat after a dotted one.
+    const score = parse("\\tempo 120 :16 0.1 1.1 2.1 3.1 :8 5.1 7.1 :4 8.1 :8 r 9.1 | :4 0.2 :8 r 1.2 :2 3.2");
+    const steps = extractSteps(score, 0);
+    const bars = barsOf(score);
+    const frets = (detail: "beat" | "half" | "all") =>
+      stepsFor(steps, bars, 0, 1, detail).map((step) => `${step.notes[0].fret}/${step.notes[0].string}`);
+    expect(frets("all")).toEqual(["0/1", "1/1", "2/1", "3/1", "5/1", "7/1", "8/1", "9/1", "0/2", "1/2", "3/2"]);
+    expect(frets("half")).toEqual(["0/1", "2/1", "5/1", "7/1", "8/1", "9/1", "0/2", "1/2", "3/2"]);
+    expect(frets("beat")).toEqual(["0/1", "5/1", "8/1", "0/2", "3/2"]);
+    // The very list when all are asked for, so that nothing is copied.
+    expect(stepsFor(steps, bars, 0, 1, "all")).toBe(steps);
+  });
+
+  test("in six-eight the beats are every third eighth, and the half beats those between", () => {
+    const score = parse("\\ts 6 8 :16 0.1 1.1 :8 2.1 3.1 4.1 5.1 6.1");
+    const steps = extractSteps(score, 0);
+    const frets = (detail: "beat" | "half") => stepsFor(steps, barsOf(score), 0, 0, detail).map((step) => step.notes[0].fret);
+    expect(frets("half")).toEqual([0, 2, 3, 4, 5, 6]);
+    expect(frets("beat")).toEqual([0, 4]);
+  });
+
+  test("bars that would be left empty are played in full", () => {
+    // The second bar has its only notes off the beat.
+    const score = parse("\\tempo 120 :4 0.1 1.1 2.1 3.1 | :8 r 5.1 r 6.1 :2 r");
+    const steps = extractSteps(score, 0);
+    const bars = barsOf(score);
+    expect(stepsFor(steps, bars, 0, 1, "beat")).toHaveLength(4);
+    expect(stepsFor(steps, bars, 1, 1, "half")).toHaveLength(6);
+    expect(stepsFor(steps, bars, 1, 1, "beat")).toBe(steps);
+  });
+
+  test("a loop that steps up brings more notes before it brings more speed", () => {
+    const well = { steps: 10, hits: 9, meanError: null, bias: null };
+    const badly = { steps: 10, hits: 8, meanError: null, bias: null };
+    expect(nextStage("beat", 70, well, DEFAULT_SPEED_RULE)).toEqual({ detail: "half", speed: 70 });
+    expect(nextStage("half", 70, well, DEFAULT_SPEED_RULE)).toEqual({ detail: "all", speed: 70 });
+    expect(nextStage("all", 70, well, DEFAULT_SPEED_RULE)).toEqual({ detail: "all", speed: 75 });
+    expect(nextStage("beat", 70, badly, DEFAULT_SPEED_RULE)).toEqual({ detail: "beat", speed: 70 });
+    expect(nextStage("all", 100, well, DEFAULT_SPEED_RULE)).toEqual({ detail: "all", speed: 100 });
   });
 
   test("a looped passage speeds up after a pass that went well", () => {

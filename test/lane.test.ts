@@ -2,7 +2,7 @@
 import * as alphaTab from "@coderline/alphatab";
 import { describe, expect, test } from "vitest";
 import { fingerOn, laneNotes, laneStrings, streaks } from "../src/lane";
-import { planPass } from "../src/plan";
+import { planPass, stepsFor } from "../src/plan";
 import { barsOf, extractSteps } from "../src/score";
 
 function parse(tex: string): alphaTab.model.Score {
@@ -44,6 +44,22 @@ describe("the notes of a pass as they scroll by", () => {
     ]);
     expect(notes.map((note) => note.legato)).toEqual([false, false, false, false, false, true, false, false]);
     expect(laneStrings(steps)).toBe(6);
+  });
+
+  test("notes that a pass leaves out come first, at their times, and belong to no step", () => {
+    const asked = stepsFor(steps, bars, 0, 1, "beat");
+    const left = steps.filter((step) => !asked.includes(step));
+    const notes = laneNotes(asked, planPass(asked, bars, 0, 1, 120), 120, left, bars[0].tick);
+    expect(notes.map((note) => `${note.step}:${note.label}@${note.string} ${note.time}`)).toEqual([
+      "-1:7@3 1.25",
+      "0:3@5 0",
+      "1:0@3 0.5",
+      "1:1@2 0.5",
+      "1:0@1 0.5",
+      "2:5@3 1",
+      "3:0@6 2",
+      "4:2@4 3",
+    ]);
   });
 
   test("a pass of some bars at another tempo has only their notes, counted from its first", () => {

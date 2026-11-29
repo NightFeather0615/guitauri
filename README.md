@@ -613,9 +613,17 @@ at all.
     it in standard tuning, and marked with its name.
 *   The screen counts the steps hit **in a row**, and each pass keeps the
     most it had.
+*   **Notes** sets which of the notes are asked for: all of them, only
+    those on the beats, or those on the half beats as well. What is left
+    out is shown faint among the scrolling notes and is not judged. It
+    holds in wait mode too. In a bar of six, nine or twelve beats, the
+    beats that count are every third. Bars that would be left with nothing
+    to play are played in full. A pass that left notes out is not counted
+    as a speed reached.
 *   **Loop** starts the next pass after the last bar, with a bar of count-in in
-    between. With *Speed up*, a pass that hits nine notes in ten raises the
-    speed of the next one by 5 %, up to 100 %.
+    between. With *Step up*, a pass that hits nine notes in ten makes the
+    next one ask for more: first for more of the notes, until they are all
+    there, then for 5 % more speed, up to 100 %.
 *   With the **metronome** off, only the count-in clicks. Its sound is
     chosen on the setup screen. Five of the six sounds lie where a guitar
     does, which is easier on the ear, and where the app listens: from
@@ -751,7 +759,8 @@ at least 6 dB below the level gate, or room noise is taken for sound.
 *   `src/score.ts`: turns an alphaTab score into the steps to play, in order,
     and the timing of each bar.
 *   `src/plan.ts`: lays a range of bars out as a pass, with the time of every
-    note and click, and holds the rule by which a loop speeds up.
+    note and click, says which notes are asked for when it is not all of
+    them, and holds the rule by which a loop steps up.
 *   `src/lane.ts`: the notes of a pass as they scroll by, each with its
     string, time and length, and the count of hits in a row.
 *   `src/metronome.ts`: the sounds of the metronome, made of sines and
