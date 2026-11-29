@@ -307,8 +307,19 @@ const RECORDED = [
   },
 ];
 
+/**
+ * Two more runs, with strums up: a place of the pattern on every beat at
+ * 80, so that the strums are 0.75 s apart. `off` are the strokes whose
+ * strum came more than the tolerance from its click, which is the
+ * player's doing.
+ */
+const WITH_UPS = [
+  { file: "strum-D_DU_DU_-80_20261129-111649", until: 53.5, off: [3, 4, 20, 33] },
+  { file: "strum-DXDUXDUX-80_20261129-111501", until: 54, off: [0, 37, 61] },
+];
+
 /** The recordings are not part of the repository. Without them, this is skipped. */
-const present = RECORDED.every(({ file }) => existsSync(`test/fixtures/${file}.wav`));
+const present = [...RECORDED, ...WITH_UPS].every(({ file }) => existsSync(`test/fixtures/${file}.wav`));
 
 describe.skipIf(!present)("hearing strums on a real guitar", () => {
   const heardIn = (file: string, until: number) => {
@@ -375,5 +386,47 @@ describe.skipIf(!present)("hearing strums on a real guitar", () => {
     expect(judge.results).toHaveLength(32);
     expect(missed).toEqual([10]);
     expect(judge.extras.map((time) => time.toFixed(2))).toEqual(["10.83"]);
+  });
+
+  /** A run as the app would judge it now, with the stroke of each result and the strums that were heard. */
+  const judged = (file: string, until: number) => {
+    const report = JSON.parse(readFileSync(`test/fixtures/${file}.json`, "utf8"));
+    const read = pattern(report.pattern, report.beats);
+    const due = layOut(read, report.bpm, report.bars, report.beginsAtSeconds);
+    const judge = new StrumJudge(due, STRUM_TOLERANCE);
+    const heard = heardIn(file, until).filter((time) => time >= report.beginsAtSeconds - STRUM_TOLERANCE);
+    for (const time of heard) {
+      judge.strum(time);
+    }
+    judge.advance(until + 1);
+    const strokes = judge.results.map((result, at) => ({
+      at,
+      stroke: read.strokes[due[at].place % read.strokes.length],
+      time: due[at].time,
+      hit: result.hit,
+    }));
+    return { strokes, heard };
+  };
+
+  test.each(WITH_UPS)("every strum down and up of $file is heard", ({ file, until, off }) => {
+    const { strokes, heard } = judged(file, until);
+    expect(strokes.filter(({ stroke }) => stroke === "U")).toHaveLength(16);
+    const missed = strokes.filter(({ stroke, hit }) => stroke !== "X" && !hit);
+    expect(missed.map(({ at }) => at)).toEqual(off);
+    // Where the player was off, the strum is heard all the same, a little further from the click.
+    for (const at of off) {
+      const nearest = Math.min(...heard.map((time) => Math.abs(time - strokes[at].time)));
+      expect(nearest, `stroke ${at}`).toBeGreaterThan(STRUM_TOLERANCE);
+      expect(nearest, `stroke ${at}`).toBeLessThan(0.25);
+    }
+  });
+
+  test("a chord that rings on over a stroke is not taken for a strum", () => {
+    // In this run the recording holds no sound where the strums on muted
+    // strings are due, but for the first: the chord before rings on.
+    const { file, until } = WITH_UPS[1];
+    const muted = judged(file, until).strokes.filter(({ stroke }) => stroke === "X");
+    expect(muted).toHaveLength(24);
+    expect(muted.filter(({ hit }) => hit).map(({ at }) => at)).toEqual([1]);
   });
 });

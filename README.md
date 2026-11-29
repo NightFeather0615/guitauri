@@ -792,12 +792,19 @@ at least 6 dB below the level gate, or room noise is taken for sound.
 *   Hearing strums was set by three recordings of a real guitar, strummed
     down once a beat at 80, in one of them every third strum on muted
     strings: every strum in them is heard but one too soft to tell, and
-    nothing else is. Strums up and eighth notes have only been strummed by
-    the synthesizer of the tests, with a pick made as loud as the real one
-    was. There every strum is heard up to 90 beats a minute in eighth
-    notes; at 120, over the strings of the strum before, up to one in five
-    goes unheard. The exported sample of a run holds when every stroke was
-    due and when every strum was heard, to find out more by.
+    nothing else is. Two more recordings have strums up between those
+    down, again one to a beat at 80: all 32 strums up are heard, though
+    they bring less that is new than strums down, some of them little
+    more than is asked for. Strums closer together than 0.7 s, such as
+    eighth notes at 80, have only been strummed by the synthesizer of the
+    tests, with a pick made as loud as the real one was. There every
+    strum is heard up to 90 beats a minute in eighth notes; at 120, over
+    the strings of the strum before, up to one in five goes unheard. The
+    exported sample of a run holds when every stroke was due and when
+    every strum was heard, to find out more by.
+*   A hand that stops the strings where the pattern has no strum can be
+    taken for a strum too many, if it lands hard enough: it sounds as a
+    strum on muted strings does.
 *   A run cannot tell a player who is late from a sound that comes late:
     what is strummed on the click is taken to be heard as much later as the
     latency says that is set or guessed. With headphones the clicks are not
