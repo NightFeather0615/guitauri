@@ -1,6 +1,6 @@
 [package]
 name = "guitauri"
-version = "0.12.0"
+version = "0.12.1"
 description = "Guitar practice with microphone-based judging"
 license = "MPL-2.0 AND AGPL-3.0-only"
 edition = "2024"
