@@ -69,9 +69,12 @@ room to drag the window by, and the buttons that minimize, maximize and close
 it. `pnpm tauri build --debug --no-bundle` builds the app without an installer
 and without the key, to try such things out.
 
-The icon is drawn twice, in `src-tauri/icons/icon.svg` and, with fewer and
-heavier lines for 32 pixels and below, in `icon-small.svg` next to it. The
-other files there are made from those two.
+The icon is drawn three times, in `src-tauri/icons/icon.svg`, with fewer and
+heavier lines for 32 pixels and below in `icon-small.svg` next to it, and as
+the front layer of the icon on Android in `icon-android.svg`: smaller around
+the centre and without its frame, as a launcher cuts it to a shape of its
+own. The other files there, and the icons in the Android project, are made
+from those three.
 
 A build signs the installer, so the private key has to be in the environment, or
 the build fails:
@@ -119,7 +122,8 @@ there, and what is stored in it stays. The setup screen has a link to the
 releases.
 
 The screens are laid out for a window as wide as a tablet's. On a phone
-everything is there, but much of it is cramped.
+everything is there, but much of it is cramped. In a window narrower than 640
+pixels, as a phone held upright has, the navigation lies along the bottom.
 
 To build it, the Android SDK with an NDK and a JDK of version 17 or 21 have
 to be installed, and the build told where they are:
@@ -134,8 +138,10 @@ pnpm tauri android build --apk --target aarch64
 The package is written to
 `src-tauri/gen/android/app/build/outputs/apk/universal/release/`. The Android
 project in `src-tauri/gen/android/` was made by `pnpm tauri android init` and
-is part of the repository, with two changes: it asks for the microphone, and
-it signs a release with the key that `keystore.properties` next to it names:
+is part of the repository, with these changes: it asks for the microphone, it
+keeps the page clear of the bars of the system, it has the icon of the app,
+and it signs a release with the key that `keystore.properties` next to it
+names:
 
 ```properties
 storeFile=<path to the keystore>

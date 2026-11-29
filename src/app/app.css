@@ -1468,16 +1468,34 @@ td:last-child {
     padding: 16px;
   }
 
-  /* Too narrow for the rail at the side: it lies across the top, and the page scrolls under it. */
+  /* Too narrow for the rail at the side: it lies across the bottom, within
+     reach of a thumb, and the page scrolls above it. */
   .shell {
-    flex-direction: column;
+    flex-direction: column-reverse;
   }
 
   .rail {
     flex: 0 0 auto;
     border-right: 0;
-    border-bottom: 1px solid var(--line);
-    padding: 8px;
+    border-top: 1px solid var(--line);
+    padding: 6px 8px;
+  }
+
+  .rail a {
+    padding: 6px 4px;
+  }
+
+  /* What is due takes a line of its own, above how it goes. */
+  .stage .hud {
+    flex-wrap: wrap;
+  }
+
+  .stage .hud > :first-child {
+    flex-basis: 100%;
+  }
+
+  .hud .now {
+    font-size: 22px;
   }
 
   .page {

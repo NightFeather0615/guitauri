@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!--
+    The front layer of the icon on Android, which lies on a ground of #F4F5F7
+    and is cut to whatever shape the launcher has. Only the middle two thirds
+    are sure to be seen, so the drawing of icon.svg is made smaller around the
+    centre, and its strings run on to the edges where its frame was.
+  -->
+  <g transform="translate(512 512) scale(0.72) translate(-512 -512)">
+    <path d="M-250 448H1274M-250 520H1274M-250 664H1274M-250 736H1274M-250 808H1274" fill="none" stroke="#CBD5E1" stroke-width="14"/>
+    <path d="M-250 592H48C110 592 130 578 168 578C210 578 226 610 268 610C318 610 334 554 388 554C442 554 458 630 512 630C556 630 580 592 626 592H1274" fill="none" stroke="#F43F5E" stroke-width="26"/>
+    <path transform="translate(610 412) rotate(-8)" d="M0 -190 C 120 -190 185 -150 180 -80 C 175 -10 90 110 40 168 C 20 192 -20 192 -40 168 C -90 110 -175 -10 -180 -80 C -185 -150 -120 -190 0 -190 Z" fill="none" stroke="#F4F5F7" stroke-width="64"/>
+    <path transform="translate(610 412) rotate(-8)" d="M0 -190 C 120 -190 185 -150 180 -80 C 175 -10 90 110 40 168 C 20 192 -20 192 -40 168 C -90 110 -175 -10 -180 -80 C -185 -150 -120 -190 0 -190 Z" fill="#1E293B"/>
+  </g>
+</svg>
